@@ -59,13 +59,13 @@ st.markdown("""
         color: #1f2937;
     }
     .fila-importante {
-        background-color: #FADBD8; /* Rojo/rosa pastel */
+        background-color: #FADBD8;
     }
     .fila-media {
-        background-color: #FCF3CF; /* Amarillo pastel */
+        background-color: #FCF3CF;
     }
     .fila-sin-importancia {
-        background-color: #D4EFDF; /* Verde pastel */
+        background-color: #D4EFDF;
     }
     .leyenda-container {
         display: flex;
@@ -166,13 +166,8 @@ def separar_elementos_pegados(cadena_encabezado: str) -> list:
     return [p.strip(" -•\t\n") for p in marcada.split("|||") if p.strip()]
 
 def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
-    """
-    Extrae un resumen breve a partir del propio texto de NODOFARMA
-    (especialmente de la sección IMPORTANCIA si existe) sin inventar datos.
-    """
     cuerpo_limpio = re.sub(r"\s+", " ", cuerpo).strip()
 
-    # Buscar el bloque IMPORTANCIA en interacciones
     match_imp = re.search(
         r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
         cuerpo_limpio,
@@ -180,14 +175,12 @@ def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
     )
     if match_imp and match_imp.group(1).strip():
         texto_imp = match_imp.group(1).strip(" .:-")
-        # Tomar las primeras 1-2 frases breves
         frases = re.split(r"(?<=[.!?])\s+", texto_imp)
         resumen = " ".join(frases[:2]).strip()
         if len(resumen) > 220:
             resumen = resumen[:217].rsplit(" ", 1)[0] + "..."
         return resumen
 
-    # Si es contraindicación, precaución o reacción adversa, tomar la primera frase útil del cuerpo
     if cuerpo_limpio:
         texto_sin_viñetas = re.sub(r"^-\s*", "", cuerpo_limpio)
         frases = re.split(r"(?<=[.!?])\s+", texto_sin_viñetas)
@@ -199,9 +192,6 @@ def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
     return f"Alerta de tipo {tipo.lower()} relacionada con: {motivo}."
 
 def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
-    """
-    Asigna el grado orientativo: 'Importante', 'Media' o 'Sin importancia'.
-    """
     m_low = motivo.lower()
     c_low = cuerpo.lower()
 
@@ -223,7 +213,6 @@ def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
     if tipo == "Duplicidad":
         return "Media"
 
-    # Precaución
     if any(p in m_low for p in ["cirugía", "cirugia", "embarazo", "insuficiencia renal grave", "insuficiencia hepática grave"]):
         return "Importante"
 
@@ -265,4 +254,97 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
         if len(elementos) >= 2:
             motivo = elementos[-1]
             farmacos = " + ".join(elementos[:-1])
-        elif len(elementos) ==
+        elif len(elementos) == 1:
+            farmacos = elementos[0]
+            motivo = "Revisar detalle de la alerta"
+        else:
+            farmacos = "No especificado"
+            motivo = "No especificado"
+
+    motivo_formateado = motivo.capitalize() if motivo.isupper() else motivo
+    grado = determinar_grado_alerta(tipo, motivo_formateado, zona_inferior)
+    resumen = extraer_resumen_del_texto(tipo, motivo_formateado, zona_inferior)
+
+    return {
+        "Tipo de alerta": tipo,
+        "Fármacos implicados": farmacos,
+        "Motivo": motivo_formateado,
+        "Grado": grado,
+        "Resumen del motivo": resumen,
+        "Nº alertas": 1
+    }
+
+# ==========================================
+# 4. INTERFAZ DE USUARIO PRINCIPAL
+# ==========================================
+st.title("💊 Analizador de Alertas NODOFARMA")
+st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para generar una tabla de revisión farmacéutica.")
+
+texto_usuario = st.text_area(
+    "Pega aquí el texto de las alertas:",
+    height=220,
+    placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA..."
+)
+
+if st.button("Analizar alertas", type="primary"):
+    if not texto_usuario.strip():
+        st.warning("Por favor, pega el texto de al menos una alerta antes de analizar.")
+    else:
+        bloques = extraer_bloques(texto_usuario)
+
+        if not bloques:
+            st.error(
+                "No se han podido separar las alertas. Revisa que el texto pegado incluya "
+                "los encabezados de NODOFARMA (INTERACCIÓN, CONTRAINDICACIÓN, PRECAUCIÓN, REACCIÓN ADVERSA o DUPLICIDAD)."
+            )
+        else:
+            resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
+            df = pd.DataFrame(resultados)
+
+            st.success(f"Alertas generadas: **{len(df)}**")
+
+            st.markdown("""
+            <div class="leyenda-container">
+                <strong>Leyenda de colores:</strong>
+                <span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>
+                <span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>
+                <span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span>
+            </div>
+            """, unsafe_allow_html=True)
+
+            filas_html = []
+            for _, row in df.iterrows():
+                grado_val = str(row["Grado"]).lower()
+                if "importante" in grado_val and "sin" not in grado_val:
+                    clase_fila = "fila-importante"
+                elif "sin importancia" in grado_val:
+                    clase_fila = "fila-sin-importancia"
+                else:
+                    clase_fila = "fila-media"
+
+                celdas = "".join(
+                    f"<td>{html.escape(str(row[col]))}</td>"
+                    for col in df.columns
+                )
+                filas_html.append(f'<tr class="{clase_fila}">{celdas}</tr>')
+
+            cabeceras_html = "".join(f"<th>{html.escape(col)}</th>" for col in df.columns)
+            tabla_completa = f"""
+            <table class="tabla-nodofarma">
+                <thead>
+                    <tr>{cabeceras_html}</tr>
+                </thead>
+                <tbody>
+                    {''.join(filas_html)}
+                </tbody>
+            </table>
+            """
+            st.markdown(tabla_completa, unsafe_allow_html=True)
+
+            csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
+            st.download_button(
+                label="📥 Descargar tabla en CSV",
+                data=csv_data,
+                file_name="alertas_nodofarma.csv",
+                mime="text/csv"
+            )
