@@ -5,10 +5,6 @@ import csv
 import io
 import unicodedata
 
-# ==================================================
-# CONFIGURACIÓN
-# ==================================================
-
 st.set_page_config(
     page_title="Analizador de alertas NODOFARMA",
     page_icon="💊",
@@ -25,10 +21,7 @@ if "autenticado" not in st.session_state:
 if not st.session_state.autenticado:
     st.title("Analizador de alertas NODOFARMA")
 
-    password = st.text_input(
-        "Introduce la contraseña",
-        type="password"
-    )
+    password = st.text_input("Introduce la contraseña", type="password")
 
     if st.button("Entrar"):
         if password == st.secrets["APP_PASSWORD"]:
@@ -38,6 +31,7 @@ if not st.session_state.autenticado:
             st.error("Contraseña incorrecta.")
 
     st.stop()
+
 
 # ==================================================
 # TÍTULO
@@ -55,6 +49,7 @@ st.info(
     "permitan identificar a pacientes."
 )
 
+
 # ==================================================
 # NORMALIZACIÓN
 # ==================================================
@@ -62,16 +57,22 @@ st.info(
 def normalizar(texto):
     texto = str(texto or "").upper()
     texto = unicodedata.normalize("NFD", texto)
-
     return "".join(
         c for c in texto
         if unicodedata.category(c) != "Mn"
     )
 
 
-def limpiar_linea(texto):
-    texto = re.sub(r"\*\*", "", texto)
-    texto = re.sub(r"^\\?\-\s*", "", texto)
+def limpiar_texto(texto):
+    texto = texto.replace("\r\n", "\n").replace("\r", "\n")
+    texto = re.sub(
+        r"\[image\]\(https?://[^)]*\)",
+        "",
+        texto,
+        flags=re.IGNORECASE
+    )
+    texto = texto.replace("\\-", "-")
+    texto = texto.replace("**", "")
     return texto.strip()
 
 
@@ -95,111 +96,6 @@ MEDICAMENTOS = {
     "NITROGLICERINA": ["Nitroglicerina", "Nitrofix", "Minitran"]
 }
 
-# ==================================================
-# LIMPIAR IMÁGENES Y FORMATO
-# ==================================================
-
-def limpiar_texto(texto):
-
-    texto = texto.replace("\r\n", "\n").replace("\r", "\n")
-
-    texto = re.sub(
-        r"\[image\]\(https?://[^)]*\)",
-        "",
-        texto,
-        flags=re.IGNORECASE
-    )
-
-    return texto
-
-
-# ==================================================
-# RECONOCER ENCABEZADOS
-# ==================================================
-
-def es_encabezado(linea):
-
-    linea = limpiar_linea(linea)
-    linea = normalizar(linea)
-
-    patron = (
-        r"^(INTERACCION|"
-        r"REACCION\s+ADVERSA|"
-        r"CONTRAINDICACION|"
-        r"PRECAUCION|"
-        r"DUPLICIDAD)\s*:?\s*$"
-    )
-
-    return bool(re.match(patron, linea))
-
-
-# ==================================================
-# SEPARAR ALERTAS
-# ==================================================
-
-def extraer_bloques(texto):
-
-    texto = limpiar_texto(texto)
-
-    lineas = texto.splitlines()
-
-    posiciones = []
-
-    for i, linea in enumerate(lineas):
-
-        if es_encabezado(linea):
-            posiciones.append(i)
-
-    if not posiciones:
-        return [texto.strip()] if texto.strip() else []
-
-    bloques = []
-
-    for i, inicio in enumerate(posiciones):
-
-        if i + 1 < len(posiciones):
-            final = posiciones[i + 1]
-        else:
-            final = len(lineas)
-
-        bloque = "\n".join(lineas[inicio:final]).strip()
-
-        if bloque:
-            bloques.append(bloque)
-
-    return bloques
-
-
-# ==================================================
-# IDENTIFICAR TIPO
-# ==================================================
-
-def detectar_tipo(texto):
-
-    primera_linea = ""
-
-    for linea in texto.splitlines():
-
-        if linea.strip():
-            primera_linea = limpiar_linea(linea)
-            break
-
-    encabezado = normalizar(primera_linea)
-
-    tipos = {
-        "INTERACCION": "Interacción",
-        "REACCION ADVERSA": "Reacción adversa",
-        "CONTRAINDICACION": "Contraindicación",
-        "PRECAUCION": "Precaución",
-        "DUPLICIDAD": "Duplicidad"
-    }
-
-    return tipos.get(encabezado, "No identificado")
-
-
-# ==================================================
-# IDENTIFICAR MEDICAMENTOS
-# ==================================================
 
 def detectar_medicamentos(texto):
 
@@ -210,15 +106,18 @@ def detectar_medicamentos(texto):
 
         for nombre in nombres:
 
-            if normalizar(nombre) in texto_norm:
+            nombre_norm = normalizar(nombre)
+
+            if nombre_norm in texto_norm:
 
                 marca = None
 
                 for posible_marca in nombres:
+                    posible_norm = normalizar(posible_marca)
 
                     if (
-                        normalizar(posible_marca) != normalizar(principio)
-                        and normalizar(posible_marca) in texto_norm
+                        posible_norm != normalizar(principio)
+                        and posible_norm in texto_norm
                     ):
                         marca = posible_marca
                         break
@@ -237,34 +136,132 @@ def detectar_medicamentos(texto):
 
 
 # ==================================================
-# EXTRAER MEDICAMENTOS DEL ENCABEZADO
+# IDENTIFICAR ENCABEZADOS AUNQUE NO HAYA SALTOS
+# ==================================================
+
+TIPOS = {
+    "INTERACCION": "Interacción",
+    "REACCION ADVERSA": "Reacción adversa",
+    "CONTRAINDICACION": "Contraindicación",
+    "PRECAUCION": "Precaución",
+    "DUPLICIDAD": "Duplicidad"
+}
+
+def encontrar_encabezado(texto):
+
+    texto_norm = normalizar(texto)
+
+    patron = (
+        r"INTERACCION|"
+        r"REACCION\s+ADVERSA|"
+        r"CONTRAINDICACION|"
+        r"PRECAUCION|"
+        r"DUPLICIDAD"
+    )
+
+    return list(re.finditer(patron, texto_norm))
+
+
+def extraer_bloques(texto):
+
+    texto = limpiar_texto(texto)
+
+    # Convertir todo el contenido en una sola línea.
+    texto = re.sub(r"\s+", " ", texto).strip()
+
+    coincidencias = encontrar_encabezado(texto)
+
+    # Solo se consideran encabezados que tengan un medicamento
+    # y el marcador Crear incidencia a continuación.
+    posiciones = []
+
+    for coincidencia in coincidencias:
+
+        inicio = coincidencia.start()
+        fragmento = texto[inicio:inicio + 250].upper()
+
+        if (
+            "CREAR INCIDENCIA" in fragmento
+            and any(
+                normalizar(nombre) in normalizar(fragmento)
+                for nombres in MEDICAMENTOS.values()
+                for nombre in nombres
+            )
+        ):
+            posiciones.append(inicio)
+
+    if not posiciones:
+        return []
+
+    bloques = []
+
+    for i, inicio in enumerate(posiciones):
+
+        if i + 1 < len(posiciones):
+            final = posiciones[i + 1]
+        else:
+            final = len(texto)
+
+        bloque = texto[inicio:final].strip()
+
+        if bloque:
+            bloques.append(bloque)
+
+    return bloques
+
+
+# ==================================================
+# IDENTIFICAR TIPO
+# ==================================================
+
+def detectar_tipo(texto):
+
+    texto_norm = normalizar(texto)
+
+    for encabezado, tipo in TIPOS.items():
+
+        if texto_norm.startswith(encabezado):
+            return tipo
+
+    return "No identificado"
+
+
+# ==================================================
+# EXTRAER ZONA INICIAL DE LA ALERTA
+# ==================================================
+
+def extraer_zona_inicial(texto):
+
+    coincidencia = re.search(
+        r"CREAR INCIDENCIA",
+        texto,
+        flags=re.IGNORECASE
+    )
+
+    if coincidencia:
+        return texto[:coincidencia.start()]
+
+    return texto
+
+
+# ==================================================
+# EXTRAER MEDICAMENTOS
 # ==================================================
 
 def extraer_farmacos(texto):
 
-    lineas = texto.splitlines()
-    lineas_iniciales = []
+    zona = extraer_zona_inicial(texto)
 
-    for linea in lineas[1:]:
+    # Quitamos el encabezado del tipo de alerta.
+    zona = re.sub(
+        r"^(INTERACCION|REACCION\s+ADVERSA|"
+        r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD)",
+        "",
+        zona,
+        flags=re.IGNORECASE
+    )
 
-        linea = limpiar_linea(linea)
-
-        if not linea:
-            continue
-
-        linea_norm = normalizar(linea)
-
-        if "CREAR INCIDENCIA" in linea_norm:
-            break
-
-        if "ALERTA REVISADA" in linea_norm:
-            break
-
-        lineas_iniciales.append(linea)
-
-    zona_medicamentos = "\n".join(lineas_iniciales)
-
-    return detectar_medicamentos(zona_medicamentos)
+    return detectar_medicamentos(zona)
 
 
 # ==================================================
@@ -273,24 +270,139 @@ def extraer_farmacos(texto):
 
 def detectar_motivo(texto, tipo):
 
-    lineas = [limpiar_linea(x) for x in texto.splitlines()]
-    lineas = [x for x in lineas if x]
+    zona = extraer_zona_inicial(texto)
+    zona_norm = normalizar(zona)
 
-    for i, linea in enumerate(lineas):
+    motivos_conocidos = [
+        "CARDIOPATIA ISQUEMICA",
+        "ANGINA DE PECHO",
+        "DOLOR",
+        "DIABETES",
+        "CIRUGIA"
+    ]
 
-        if "CREAR INCIDENCIA" in normalizar(linea):
+    for motivo in motivos_conocidos:
 
-            if i > 0:
-                return lineas[i - 1]
+        if re.search(
+            r"\b" + re.escape(motivo) + r"\s*$",
+            zona_norm
+        ):
+            return motivo.title()
 
     if tipo == "Duplicidad":
 
-        if "RIESGO DE SOBREDOSIS" in normalizar(texto):
+        if "SOBREDOSIS" in normalizar(texto):
             return "Riesgo de sobredosis"
 
         return "Duplicidad de tratamiento"
 
     return "No identificado"
+
+
+# ==================================================
+# EXTRAER ADVERTENCIAS
+# ==================================================
+
+def extraer_texto_alerta(texto):
+
+    coincidencia = re.search(
+        r"ALERTA\s+REVISADA",
+        texto,
+        flags=re.IGNORECASE
+    )
+
+    if coincidencia:
+        return texto[coincidencia.end():].strip()
+
+    return texto
+
+
+def extraer_secciones(texto):
+
+    contenido = extraer_texto_alerta(texto)
+
+    patron = re.compile(
+        r"-\s*\[([^\]]+)\]\s*[:.]?\s*(.*?)"
+        r"(?=\s*-\s*\[[^\]]+\]|$)",
+        flags=re.IGNORECASE | re.DOTALL
+    )
+
+    secciones = []
+
+    for m in patron.finditer(contenido):
+
+        titulo = normalizar(m.group(1))
+
+        descripcion = re.sub(
+            r"\s+",
+            " ",
+            m.group(2)
+        ).strip()
+
+        secciones.append((titulo, descripcion))
+
+    return secciones
+
+
+# ==================================================
+# ADVERTENCIA DE CADA PRECAUCIÓN
+# ==================================================
+
+def extraer_advertencia_precaucion(texto, motivo):
+
+    motivo_norm = normalizar(motivo)
+    contenido = extraer_texto_alerta(texto)
+
+    # ALIPZA: motivo DOLOR.
+    if motivo_norm == "DOLOR":
+
+        secciones = extraer_secciones(texto)
+
+        for titulo, descripcion in secciones:
+
+            if "RABDOMIOLISIS" in titulo:
+                return descripcion[:900]
+
+    # TRAJENTA: motivo DIABETES.
+    # La primera advertencia no tiene título entre corchetes.
+    if motivo_norm == "DIABETES":
+
+        coincidencia = re.search(
+            r"^(.*?)(?=\s*-\s*\[PANCREATITIS\])",
+            contenido,
+            flags=re.IGNORECASE | re.DOTALL
+        )
+
+        if coincidencia:
+
+            descripcion = re.sub(
+                r"\s+",
+                " ",
+                coincidencia.group(1)
+            ).strip()
+
+            descripcion = re.sub(
+                r"^[-\s]+",
+                "",
+                descripcion
+            )
+
+            if descripcion:
+                return descripcion[:900]
+
+    return resumen_texto_original(texto)
+
+
+# ==================================================
+# RESUMEN DEL TEXTO ORIGINAL
+# ==================================================
+
+def resumen_texto_original(texto):
+
+    contenido = extraer_texto_alerta(texto)
+    contenido = re.sub(r"\s+", " ", contenido).strip()
+
+    return contenido[:900]
 
 
 # ==================================================
@@ -321,129 +433,7 @@ def clasificar_importancia(texto, tipo):
 
 
 # ==================================================
-# EXTRAER APARTADOS DE ADVERTENCIAS
-# ==================================================
-
-def extraer_secciones(texto):
-
-    patron = re.compile(
-        r"\\?\-\s*\[([^\]]+)\]\s*[:.]?\s*(.*?)"
-        r"(?=\s*\\?\-\s*\[[^\]]+\]|$)",
-        flags=re.IGNORECASE | re.DOTALL
-    )
-
-    secciones = []
-
-    for m in patron.finditer(texto):
-
-        titulo = normalizar(m.group(1))
-
-        contenido = re.sub(
-            r"\s+",
-            " ",
-            m.group(2)
-        ).strip()
-
-        secciones.append((titulo, contenido))
-
-    return secciones
-
-
-# ==================================================
-# ADVERTENCIA ESPECÍFICA DE CADA PRECAUCIÓN
-# ==================================================
-
-def extraer_advertencia_precaucion(texto, motivo):
-
-    secciones = extraer_secciones(texto)
-
-    motivo_norm = normalizar(motivo)
-
-    equivalencias = {
-
-        "DOLOR": [
-            "RABDOMIOLISIS"
-        ],
-
-        "DIABETES": [
-            "DIABETES MELLITUS TIPO 1",
-            "PANCREATITIS"
-        ],
-
-        "ANGINA DE PECHO": [
-            "HIPOTENSION"
-        ],
-
-        "CARDIOPATIA ISQUEMICA": [
-            "HIPOTENSION"
-        ]
-    }
-
-    etiquetas = equivalencias.get(
-        motivo_norm,
-        [motivo_norm]
-    )
-
-    # Caso específico de TRAJENTA y diabetes:
-    # La advertencia aparece al principio del texto,
-    # sin un título entre corchetes.
-
-    if motivo_norm == "DIABETES":
-
-        coincidencia = re.search(
-            r"ALERTA\s+REVISADA\s*(.*?)"
-            r"(?=\s*\\?\-\s*\[PANCREATITIS\])",
-            texto,
-            flags=re.IGNORECASE | re.DOTALL
-        )
-
-        if coincidencia:
-
-            contenido = re.sub(
-                r"\s+",
-                " ",
-                coincidencia.group(1)
-            ).strip()
-
-            if contenido:
-                return contenido[:900]
-
-    # Buscar la sección relacionada con el motivo.
-
-    for etiqueta in etiquetas:
-
-        for titulo, contenido in secciones:
-
-            if etiqueta in titulo:
-                return contenido[:900]
-
-    return resumen_texto_original(texto)
-
-
-# ==================================================
-# RESUMEN DEL TEXTO ORIGINAL
-# ==================================================
-
-def resumen_texto_original(texto):
-
-    coincidencia = re.search(
-        r"ALERTA\s+REVISADA\s*(.*)",
-        texto,
-        flags=re.IGNORECASE | re.DOTALL
-    )
-
-    if coincidencia:
-        contenido = coincidencia.group(1).strip()
-    else:
-        contenido = texto
-
-    contenido = re.sub(r"\s+", " ", contenido)
-
-    return contenido[:900]
-
-
-# ==================================================
-# RESUMEN DE CADA TIPO
+# RESUMEN POR TIPO
 # ==================================================
 
 def extraer_resumen(texto, tipo, motivo):
@@ -451,11 +441,7 @@ def extraer_resumen(texto, tipo, motivo):
     t = normalizar(texto)
 
     if tipo == "Precaución":
-
-        return extraer_advertencia_precaucion(
-            texto,
-            motivo
-        )
+        return extraer_advertencia_precaucion(texto, motivo)
 
     if tipo == "Interacción":
 
@@ -505,9 +491,6 @@ def extraer_resumen(texto, tipo, motivo):
 
         return resumen_texto_original(texto)
 
-    if tipo == "Contraindicación":
-        return resumen_texto_original(texto)
-
     if tipo == "Reacción adversa":
         return (
             "La ficha del medicamento recoge posibles reacciones "
@@ -526,9 +509,7 @@ def extraer_resumen(texto, tipo, motivo):
 def analizar_alerta(texto):
 
     tipo = detectar_tipo(texto)
-
     farmacos = extraer_farmacos(texto)
-
     motivo = detectar_motivo(texto, tipo)
 
     importancia = clasificar_importancia(
@@ -542,10 +523,11 @@ def analizar_alerta(texto):
         motivo
     )
 
-    if farmacos:
-        farmacos_texto = " + ".join(farmacos)
-    else:
-        farmacos_texto = "No identificados"
+    farmacos_texto = (
+        " + ".join(farmacos)
+        if farmacos
+        else "No identificados"
+    )
 
     return {
         "Tipo": tipo,
@@ -569,7 +551,7 @@ texto_usuario = st.text_area(
 
 
 # ==================================================
-# BOTÓN DE ANÁLISIS
+# ANALIZAR
 # ==================================================
 
 if st.button("Analizar alertas", type="primary"):
@@ -582,12 +564,19 @@ if st.button("Analizar alertas", type="primary"):
 
         bloques = extraer_bloques(texto_usuario)
 
-        resultados = [
-            analizar_alerta(bloque)
-            for bloque in bloques
-        ]
+        if not bloques:
 
-        if resultados:
+            st.warning(
+                "No se han reconocido encabezados de alertas. "
+                "Comprueba que has copiado el texto completo."
+            )
+
+        else:
+
+            resultados = [
+                analizar_alerta(bloque)
+                for bloque in bloques
+            ]
 
             st.success(
                 f"Se han identificado {len(resultados)} alerta(s)."
@@ -653,10 +642,6 @@ if st.button("Analizar alertas", type="primary"):
                 file_name="analisis_alertas_nodofarma.csv",
                 mime="text/csv"
             )
-
-        else:
-
-            st.warning("No se han podido identificar alertas.")
 
 
 # ==================================================
