@@ -11,7 +11,7 @@ st.set_page_config(
     layout="wide"
 )
 
-# ACCESO CON CONTRASEÑA
+# ACCESO
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
 
@@ -67,20 +67,24 @@ def detectar_medicamentos(texto):
 
 
 def extraer_bloques(texto):
+    # Reconoce los tipos de alerta cuando aparecen en el texto.
+    # También permite alertas que empiezan por el código de medicamentos.
     patron = (
         r"(?=(?:INTERACCION|REACCION ADVERSA|"
         r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD))"
     )
 
+    bloques = re.split(patron, texto, flags=re.IGNORECASE)
+
     return [
-        b.strip()
-        for b in re.split(patron, texto, flags=re.IGNORECASE)
-        if b.strip()
+        bloque.strip()
+        for bloque in bloques
+        if bloque.strip()
     ]
 
 
 def detectar_tipo(bloque):
-    t = normalizar(bloque[:100])
+    t = normalizar(bloque[:500])
 
     tipos = [
         ("INTERACCION", "Interacción"),
@@ -91,8 +95,13 @@ def detectar_tipo(bloque):
     ]
 
     for clave, valor in tipos:
-        if t.startswith(clave):
+        if clave in t:
             return valor
+
+    # Las interacciones que empiezan por el código
+    # de los medicamentos suelen contener EFECTO.
+    if "EFECTO" in t:
+        return "Interacción"
 
     return "No identificado"
 
@@ -100,12 +109,12 @@ def detectar_tipo(bloque):
 def detectar_motivo(bloque, tipo):
     if tipo == "Interacción":
         efecto = re.search(
-            r"EFECTO\s+([^\n]+)",
+            r"EFECTO\s+(.+?)(?=\s+IMPORTANCIA|\s+MECANISMO|$)",
             bloque,
-            re.IGNORECASE
+            re.IGNORECASE | re.DOTALL
         )
         if efecto:
-            return efecto.group(1).strip()
+            return re.sub(r"\s+", " ", efecto.group(1)).strip()
 
     if tipo == "Duplicidad":
         riesgo = re.search(
@@ -179,7 +188,6 @@ def extraer_resumen(bloque, tipo):
     else:
         resumen = ""
 
-    # Si no hay IMPORTANCIA, recuperar el texto disponible
     if not resumen:
         partes = re.split(
             r"Alerta Revisada|Crear incidencia",
@@ -190,11 +198,11 @@ def extraer_resumen(bloque, tipo):
 
     resumen = re.sub(r"\s+", " ", resumen).strip()
 
-    # Limitar a dos frases
+    # Dos frases como máximo
     frases = re.split(r"(?<=[.!?])\s+", resumen)
     resumen = " ".join(frases[:2]).strip()
 
-    # Limitar la longitud para que quepa en la tabla
+    # Longitud máxima
     if len(resumen) > 400:
         resumen = resumen[:397].rsplit(" ", 1)[0] + "..."
 
