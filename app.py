@@ -57,12 +57,32 @@ if not st.session_state.autenticado:
 # =========================================================
 
 MEDICAMENTOS = {
-    "Citalopram": ["citalopram", "citalopram combix"],
-    "Apixaban": ["apixaban", "eliquis"],
-    "Metamizol": ["metamizol", "nolotil", "metamizol alter"],
-    "Furosemida": ["furosemida", "seguril"],
-    "Bisoprolol": ["bisoprolol"],
-    "Linagliptina": ["linagliptina", "trajenta"],
+    "Citalopram": [
+        "citalopram",
+        "citalopram combix"
+    ],
+    "Apixaban": [
+        "apixaban",
+        "eliquis"
+    ],
+    "Metamizol": [
+        "metamizol",
+        "nolotil",
+        "metamizol alter"
+    ],
+    "Furosemida": [
+        "furosemida",
+        "seguril",
+        "furosemida aurovitas"
+    ],
+    "Bisoprolol": [
+        "bisoprolol",
+        "bisoprolol aurovitas"
+    ],
+    "Linagliptina": [
+        "linagliptina",
+        "trajenta"
+    ],
     "Ácido alendrónico": [
         "acido alendronico",
         "alendronico acido",
@@ -77,8 +97,15 @@ MEDICAMENTOS = {
         "carbonato calcico",
         "carbonato de calcio"
     ],
-    "Pitavastatina": ["pitavastatina", "alipza"],
-    "Nitroglicerina": ["nitroglicerina", "nitrofix", "minitran"],
+    "Pitavastatina": [
+        "pitavastatina",
+        "alipza"
+    ],
+    "Nitroglicerina": [
+        "nitroglicerina",
+        "nitrofix",
+        "minitran"
+    ],
     "Ibuprofeno": ["ibuprofeno"],
     "Naproxeno": ["naproxeno"],
     "Omeprazol": ["omeprazol"],
@@ -123,7 +150,11 @@ def limpiar_texto(texto):
 # =========================================================
 
 def detectar_medicamentos(texto):
-    texto_normalizado = normalizar(texto)
+    # Buscar los medicamentos únicamente en la cabecera,
+    # antes de "Crear incidencia".
+    cabecera = texto.split("Crear incidencia")[0]
+    texto_normalizado = normalizar(cabecera)
+
     encontrados = []
 
     for principio, alias_lista in MEDICAMENTOS.items():
@@ -131,6 +162,7 @@ def detectar_medicamentos(texto):
 
         for alias in alias_lista:
             alias_normalizado = normalizar(alias)
+
             patron = (
                 r"(?<![a-z0-9])"
                 + re.escape(alias_normalizado)
@@ -144,7 +176,16 @@ def detectar_medicamentos(texto):
             alias_elegido = max(coincidencias, key=len)
             alias_normalizado = normalizar(alias_elegido)
 
-            if principio == "Carbonato cálcico":
+            if principio == "Citalopram" and "combix" in alias_normalizado:
+                nombre = "Citalopram Combix"
+
+            elif principio == "Apixaban" and "eliquis" in alias_normalizado:
+                nombre = "Eliquis (apixabán)"
+
+            elif principio == "Metamizol" and "alter" in alias_normalizado:
+                nombre = "Metamizol Alter"
+
+            elif principio == "Carbonato cálcico":
                 nombre = (
                     "Natecal D Flas"
                     if "flas" in alias_normalizado
@@ -259,12 +300,46 @@ MOTIVOS = [
 
 
 def detectar_motivo(bloque):
+    # En las interacciones, extraer solo el mecanismo
+    # situado entre EFECTO e IMPORTANCIA.
+    if detectar_tipo(bloque) == "Interacción":
+        cuerpo = bloque.split("Alerta Revisada")[-1]
+
+        match = re.search(
+            r"\bEFECTO\s+(.*?)\s+\bIMPORTANCIA\b",
+            cuerpo,
+            flags=re.IGNORECASE | re.DOTALL
+        )
+
+        if match:
+            motivo = re.sub(r"\s+", " ", match.group(1)).strip()
+            motivo = motivo.strip(" .,:;-")
+            return motivo.capitalize()
+
+        # Alternativa para alertas cuyo mecanismo no comienza por EFECTO.
+        match = re.search(
+            r"\b(AUMENTO|DISMINUCIÓN|DISMINUCION)\s+(.*?)"
+            r"\s+\bIMPORTANCIA\b",
+            cuerpo,
+            flags=re.IGNORECASE | re.DOTALL
+        )
+
+        if match:
+            motivo = (
+                match.group(1) + " " + match.group(2)
+            )
+            motivo = re.sub(r"\s+", " ", motivo).strip()
+            return motivo.capitalize()
+
+    # Para el resto de alertas, conservar la detección
+    # de motivos que ya funcionaba.
     cabecera = bloque.split("Crear incidencia")[0]
     cabecera_normalizada = normalizar(cabecera)
     coincidencias = []
 
     for motivo in MOTIVOS:
         motivo_normalizado = normalizar(motivo)
+
         patron = (
             r"(?<![a-z0-9])"
             + re.escape(motivo_normalizado)
@@ -282,18 +357,6 @@ def detectar_motivo(bloque):
     if coincidencias:
         coincidencias.sort(key=lambda x: x[0])
         return coincidencias[-1][1].capitalize()
-
-    if detectar_tipo(bloque) == "Interacción":
-        cuerpo = bloque.split("Alerta Revisada")[-1]
-
-        match = re.search(
-            r"(EFECTO[^.\n]*|AUMENTO[^.\n]*|DISMINUCIÓN[^.\n]*)",
-            limpiar_texto(cuerpo),
-            flags=re.IGNORECASE
-        )
-
-        if match:
-            return match.group(1).strip().capitalize()
 
     return "No identificado"
 
