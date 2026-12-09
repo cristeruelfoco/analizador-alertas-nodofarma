@@ -492,20 +492,28 @@ def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
     )
 
 
-def construir_nota_rapida(df_base: pd.DataFrame, solo_principales: bool = False) -> str:
-    lineas = []
-    for _, fila in df_base.iterrows():
-        if solo_principales:
-            es_prio, _ = es_de_mucha_importancia(fila)
-            if not es_prio:
-                continue
-        lineas.append(
-            f"- [{fila['Tipo de alerta']} | {fila['Grado']}] {fila['Fármacos implicados']} "
-            f"({fila['Motivo']}): {fila['Resumen del motivo']}"
-        )
-    if not lineas:
-        return "No hay alertas de máxima importancia seleccionadas en esta tanda."
-    return "\n".join(lineas)
+def redactar_documento_medico(fila: pd.Series, observaciones_extra: str = "") -> str:
+    tipo = str(fila["Tipo de alerta"])
+    farmacos = str(fila["Fármacos implicados"])
+    motivo = str(fila["Motivo"])
+    grado = str(fila["Grado"])
+    resumen = str(fila["Resumen del motivo"])
+
+    texto = (
+        f"COMUNICACIÓN FARMACÉUTICA — CONSULTA MÉDICA\n"
+        f"============================================\n"
+        f"Tipo de alerta: {tipo} (Grado: {grado})\n"
+        f"Medicamentos / Elementos implicados: {farmacos}\n"
+        f"Motivo / Efecto detectado: {motivo}\n\n"
+        f"Resumen clínico de la alerta:\n"
+        f"{resumen}\n\n"
+        f"Motivo de la consulta:\n"
+        f"Se comunica esta {tipo.lower()} detectada en la revisión de dispensación "
+        f"para su valoración clínica y posible ajuste de pauta o seguimiento si lo considera oportuno.\n"
+    )
+    if observaciones_extra.strip():
+        texto += f"\nObservaciones adicionales de farmacia:\n{observaciones_extra.strip()}\n"
+    return texto
 
 
 def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
@@ -626,6 +634,60 @@ def limpiar_todo():
     st.session_state.df_alertas = None
     st.session_state.vista_activa = "alertas"
     st.session_state.filtro_grado = "Todas"
+
+
+def renderizar_generador_documento_medico(df_base: pd.DataFrame, clave_sufijo: str = ""):
+    st.markdown("#### 📄 Documento para enviar al médico")
+    df_interacciones = df_base[df_base["Tipo de alerta"] == "Interacción"]
+    df_seleccionables = df_interacciones if not df_interacciones.empty else df_base
+
+    if df_interacciones.empty:
+        st.caption("No hay alertas de tipo Interacción en esta tanda; puedes seleccionar cualquiera de las alertas analizadas.")
+    else:
+        st.caption("Selecciona la interacción concreta para preparar el documento de consulta médica:")
+
+    opciones = {
+        f"#{idx + 1} · {fila['Fármacos implicados']} — {fila['Motivo']} ({fila['Grado']})": fila
+        for idx, fila in df_seleccionables.iterrows()
+    }
+    etiqueta_elegida = st.selectbox(
+        "Seleccionar alerta / interacción:",
+        list(opciones.keys()),
+        key=f"sel_doc_medico_{clave_sufijo}",
+    )
+    fila_sel = opciones[etiqueta_elegida]
+
+    obs_extra = st.text_input(
+        "Observaciones opcionales (ej. si el paciente refiere algún síntoma o consulta previa):",
+        placeholder="Opcional...",
+        key=f"obs_doc_medico_{clave_sufijo}",
+    )
+
+    borrador_doc = st.text_area(
+        "Texto del documento listo para revisar o editar:",
+        value=redactar_documento_medico(fila_sel, obs_extra),
+        height=230,
+        key=f"area_doc_medico_{clave_sufijo}",
+    )
+
+    nombre_base = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(fila_sel["Fármacos implicados"]))[:40].strip("_") or "interaccion"
+    col_d1, col_d2, _ = st.columns([1.4, 1.4, 3.2])
+    with col_d1:
+        st.download_button(
+            label="📥 Descargar documento (.txt)",
+            data=borrador_doc.encode("utf-8-sig"),
+            file_name=f"consulta_medica_{nombre_base}.txt",
+            mime="text/plain",
+            key=f"dl_txt_{clave_sufijo}",
+        )
+    with col_d2:
+        st.download_button(
+            label="📥 Descargar documento (.md)",
+            data=borrador_doc.encode("utf-8-sig"),
+            file_name=f"consulta_medica_{nombre_base}.md",
+            mime="text/markdown",
+            key=f"dl_md_{clave_sufijo}",
+        )
 
 
 st.title("💊 Analizador de Alertas NODOFARMA")
@@ -776,10 +838,11 @@ if df is not None and not df.empty:
                     """,
                     unsafe_allow_html=True,
                 )
-            with st.expander("Nota rápida para derivación / consulta", expanded=False):
-                st.code(construir_nota_rapida(df, solo_principales=True), language=None)
         else:
             st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
+
+        st.markdown("---")
+        renderizar_generador_documento_medico(df, clave_sufijo="deriv")
 
     else:
         total_imp = int((df["Grado"] == "Importante").sum())
@@ -830,8 +893,9 @@ if df is not None and not df.empty:
                 with st.expander(titulo_exp, expanded=True):
                     st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
 
-        with st.expander("Nota rápida para consulta o seguimiento", expanded=False):
-            st.code(construir_nota_rapida(df_filtrado, solo_principales=False), language=None)
+        st.markdown("---")
+        with st.expander("📄 Generar documento para enviar al médico", expanded=True):
+            renderizar_generador_documento_medico(df, clave_sufijo="principal")
 
         csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
         st.download_button(
