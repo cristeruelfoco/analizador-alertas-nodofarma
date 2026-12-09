@@ -11,7 +11,7 @@ st.set_page_config(
 )
 
 CLAVE_FARMACIAS_DEFECTO = "COFTE2026"
-ADMIN_USUARIO_DEFECTO = "CRISTINA"
+ADMIN_USUARIO_DEFECTO = "ADMIN"
 
 FARMACIAS_44001_44107 = {
     "44001": "ISABEL SAN BENITO MIR",
@@ -132,8 +132,8 @@ def obtener_clave_admin() -> str:
     if "ADMIN_PASSWORD" in st.secrets and str(st.secrets["ADMIN_PASSWORD"]).strip():
         return str(st.secrets["ADMIN_PASSWORD"]).strip()
     if "usuarios" in st.secrets:
-        for u, datos in st.secrets["usuarios"].items():
-            if str(u).strip().upper() == ADMIN_USUARIO_DEFECTO and datos.get("password"):
+        for _, datos in st.secrets["usuarios"].items():
+            if str(datos.get("rol", "")).strip().lower() == "admin" and datos.get("password"):
                 return str(datos["password"])
     if "APP_PASSWORD" in st.secrets and str(st.secrets["APP_PASSWORD"]).strip():
         return str(st.secrets["APP_PASSWORD"]).strip()
@@ -146,14 +146,31 @@ def validar_credenciales(usuario_raw: str, password_ingresada: str) -> dict | No
         return None
 
     admin_user = str(st.secrets.get("ADMIN_USUARIO", ADMIN_USUARIO_DEFECTO)).strip()
-    if usuario_limpio.upper() == admin_user.upper():
+    if admin_user and usuario_limpio.upper() == admin_user.upper():
         if password_ingresada == obtener_clave_admin():
             return {
-                "username": admin_user.upper(),
-                "nombre": str(st.secrets.get("ADMIN_NOMBRE", "CRISTINA (Administración)")).strip(),
+                "username": usuario_limpio.upper(),
+                "nombre": str(st.secrets.get("ADMIN_NOMBRE", "Administración")).strip(),
                 "rol": "admin",
             }
         return None
+
+    if "usuarios" in st.secrets:
+        cfg = st.secrets["usuarios"].get(usuario_limpio) or st.secrets["usuarios"].get(usuario_limpio.lower())
+        if cfg:
+            rol_cfg = str(cfg.get("rol", "usuario")).strip().lower()
+            clave_cfg = str(cfg.get("password", "")).strip()
+            if rol_cfg == "admin":
+                clave_valida = clave_cfg or obtener_clave_admin()
+            else:
+                clave_valida = clave_cfg or obtener_clave_farmacias()
+            if clave_valida and password_ingresada == clave_valida:
+                return {
+                    "username": usuario_limpio,
+                    "nombre": str(cfg.get("nombre", usuario_limpio)).strip(),
+                    "rol": rol_cfg,
+                }
+            return None
 
     if usuario_limpio in FARMACIAS_44001_44107:
         if password_ingresada == obtener_clave_farmacias():
@@ -165,15 +182,6 @@ def validar_credenciales(usuario_raw: str, password_ingresada: str) -> dict | No
             }
         return None
 
-    if "usuarios" in st.secrets:
-        cfg = st.secrets["usuarios"].get(usuario_limpio) or st.secrets["usuarios"].get(usuario_limpio.lower())
-        if cfg and cfg.get("password") and password_ingresada == str(cfg["password"]):
-            return {
-                "username": usuario_limpio,
-                "nombre": str(cfg.get("nombre", usuario_limpio)).strip(),
-                "rol": str(cfg.get("rol", "usuario")).strip().lower(),
-            }
-
     return None
 
 
@@ -183,9 +191,9 @@ def verificar_acceso():
 
     if st.session_state.usuario_actual is None:
         st.title("Acceso restringido - Analizador NODOFARMA")
-        st.caption("Introduce tu código de farmacia (`44001`–`44107`) o tu usuario de administración.")
+        st.caption("Introduce tu usuario y contraseña.")
 
-        usuario_ingresado = st.text_input("Usuario (código 44001–44107 o CRISTINA):")
+        usuario_ingresado = st.text_input("Usuario:")
         password_ingresada = st.text_input("Contraseña:", type="password")
 
         if st.button("Entrar"):
