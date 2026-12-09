@@ -523,19 +523,26 @@ def redactar_documento_medico(fila: pd.Series, observaciones_extra: str = "") ->
     resumen = str(fila["Resumen del motivo"])
 
     texto = (
-        f"DERIVACIÓN / CONSULTA MÉDICA — OFICINA DE FARMACIA\n"
-        f"====================================================\n"
+        f"================================================================================\n"
+        f"COMUNICACIÓN FARMACÉUTICA — DERIVACIÓN / CONSULTA MÉDICA\n"
+        f"================================================================================\n"
         f"Tipo de alerta: {tipo} (Grado: {grado})\n"
-        f"Fármacos / Elementos implicados: {farmacos}\n"
-        f"Motivo / Efecto detectado: {motivo}\n\n"
-        f"Resumen clínico:\n"
+        f"Medicamentos implicados: {farmacos}\n"
+        f"Motivo / Efecto principal: {motivo}\n\n"
+        f"RESUMEN CLÍNICO\n"
+        f"--------------------------------------------------------------------------------\n"
         f"{resumen}\n\n"
-        f"Solicitud de valoración:\n"
+        f"SOLICITUD DE VALORACIÓN\n"
+        f"--------------------------------------------------------------------------------\n"
         f"Se remite esta {tipo.lower()} detectada durante la revisión de dispensación "
         f"para su valoración clínica y posible ajuste de tratamiento o seguimiento.\n"
     )
     if observaciones_extra.strip():
-        texto += f"\nObservaciones de farmacia:\n{observaciones_extra.strip()}\n"
+        texto += (
+            f"\nOBSERVACIONES EN LA DISPENSACIÓN\n"
+            f"--------------------------------------------------------------------------------\n"
+            f"{observaciones_extra.strip()}\n"
+        )
     return texto
 
 
@@ -635,27 +642,27 @@ def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
     """
 
 
-def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str = ""):
-    st.markdown("#### 📄 Documento de derivación al médico")
+def renderizar_descarga_por_alerta(df_base: pd.DataFrame, clave_sufijo: str = ""):
+    st.markdown("#### 📄 Descargar documento de derivación al médico por alerta")
     opciones = {
         f"#{idx + 1} · [{fila['Tipo de alerta']}] {fila['Fármacos implicados']} — {fila['Motivo']} ({fila['Grado']})": fila
         for idx, fila in df_base.iterrows()
     }
     etiqueta_elegida = st.selectbox(
-        "Selecciona la alerta para generar el documento:",
+        "Elige una alerta para descargar su documento de derivación:",
         list(opciones.keys()),
         key=f"sel_doc_medico_{clave_sufijo}",
     )
     fila_sel = opciones[etiqueta_elegida]
 
     obs_extra = st.text_input(
-        "Observaciones adicionales (opcional):",
-        placeholder="Ej. Paciente refiere síntomas, consulta previa, duda de pauta...",
+        "Observaciones en la dispensación (opcional):",
+        placeholder="Ej. Paciente refiere síntomas, se informa en mostrador...",
         key=f"obs_doc_medico_{clave_sufijo}",
     )
 
     borrador_doc = st.text_area(
-        "Documento listo para enviar al médico (editable):",
+        "Documento de derivación al médico (editable):",
         value=redactar_documento_medico(fila_sel, obs_extra),
         height=230,
         key=f"area_doc_medico_{clave_sufijo}",
@@ -665,10 +672,10 @@ def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str 
         re.sub(r"[^a-zA-Z0-9_-]+", "_", str(fila_sel["Fármacos implicados"]))[:40].strip("_")
         or "alerta"
     )
-    col_d1, col_d2, _ = st.columns([1.4, 1.4, 3.2])
+    col_d1, col_d2, _ = st.columns([1.6, 1.6, 2.8])
     with col_d1:
         st.download_button(
-            label="📥 Descargar (.txt)",
+            label="📥 Descargar derivación (.txt)",
             data=borrador_doc.encode("utf-8-sig"),
             file_name=f"derivacion_medico_{nombre_base}.txt",
             mime="text/plain",
@@ -676,7 +683,7 @@ def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str 
         )
     with col_d2:
         st.download_button(
-            label="📥 Descargar (.md)",
+            label="📥 Descargar derivación (.md)",
             data=borrador_doc.encode("utf-8-sig"),
             file_name=f"derivacion_medico_{nombre_base}.md",
             mime="text/markdown",
@@ -863,7 +870,7 @@ if df is not None and not df.empty:
             st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
 
         st.markdown("---")
-        renderizar_bloque_documento_medico(df, clave_sufijo="deriv")
+        renderizar_descarga_por_alerta(df, clave_sufijo="deriv")
 
     else:
         total_imp = int((df["Grado"] == "Importante").sum())
@@ -913,14 +920,4 @@ if df is not None and not df.empty:
                 titulo_exp = f"{tipo_grupo} ({total_grupo})"
                 with st.expander(titulo_exp, expanded=True):
                     st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
-
-        st.markdown("---")
-        renderizar_bloque_documento_medico(df, clave_sufijo="principal")
-
-        csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
-        st.download_button(
-            label="📥 Descargar tabla en CSV",
-            data=csv_data,
-            file_name="alertas_nodofarma.csv",
-            mime="text/csv",
-        )
+                    renderizar_descarga_por
