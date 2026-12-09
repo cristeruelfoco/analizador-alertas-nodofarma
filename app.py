@@ -136,7 +136,7 @@ def detectar_medicamentos(texto):
 
 
 # ==================================================
-# IDENTIFICAR ENCABEZADOS AUNQUE NO HAYA SALTOS
+# IDENTIFICAR ENCABEZADOS
 # ==================================================
 
 TIPOS = {
@@ -146,6 +146,7 @@ TIPOS = {
     "PRECAUCION": "Precaución",
     "DUPLICIDAD": "Duplicidad"
 }
+
 
 def encontrar_encabezado(texto):
 
@@ -165,14 +166,9 @@ def encontrar_encabezado(texto):
 def extraer_bloques(texto):
 
     texto = limpiar_texto(texto)
-
-    # Convertir todo el contenido en una sola línea.
     texto = re.sub(r"\s+", " ", texto).strip()
 
     coincidencias = encontrar_encabezado(texto)
-
-    # Solo se consideran encabezados que tengan un medicamento
-    # y el marcador Crear incidencia a continuación.
     posiciones = []
 
     for coincidencia in coincidencias:
@@ -227,7 +223,7 @@ def detectar_tipo(texto):
 
 
 # ==================================================
-# EXTRAER ZONA INICIAL DE LA ALERTA
+# EXTRAER ZONA INICIAL
 # ==================================================
 
 def extraer_zona_inicial(texto):
@@ -252,7 +248,6 @@ def extraer_farmacos(texto):
 
     zona = extraer_zona_inicial(texto)
 
-    # Quitamos el encabezado del tipo de alerta.
     zona = re.sub(
         r"^(INTERACCION|REACCION\s+ADVERSA|"
         r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD)",
@@ -300,7 +295,7 @@ def detectar_motivo(texto, tipo):
 
 
 # ==================================================
-# EXTRAER ADVERTENCIAS
+# EXTRAER TEXTO DE LAS ALERTAS
 # ==================================================
 
 def extraer_texto_alerta(texto):
@@ -317,92 +312,179 @@ def extraer_texto_alerta(texto):
     return texto
 
 
-def extraer_secciones(texto):
-
-    contenido = extraer_texto_alerta(texto)
-
-    patron = re.compile(
-        r"-\s*\[([^\]]+)\]\s*[:.]?\s*(.*?)"
-        r"(?=\s*-\s*\[[^\]]+\]|$)",
-        flags=re.IGNORECASE | re.DOTALL
-    )
-
-    secciones = []
-
-    for m in patron.finditer(contenido):
-
-        titulo = normalizar(m.group(1))
-
-        descripcion = re.sub(
-            r"\s+",
-            " ",
-            m.group(2)
-        ).strip()
-
-        secciones.append((titulo, descripcion))
-
-    return secciones
+def texto_normalizado_alerta(texto):
+    return normalizar(extraer_texto_alerta(texto))
 
 
 # ==================================================
-# ADVERTENCIA DE CADA PRECAUCIÓN
+# RESÚMENES BREVES
 # ==================================================
 
-def extraer_advertencia_precaucion(texto, motivo):
+def extraer_resumen(texto, tipo, motivo):
 
+    t = texto_normalizado_alerta(texto)
     motivo_norm = normalizar(motivo)
-    contenido = extraer_texto_alerta(texto)
 
-    # ALIPZA: motivo DOLOR.
-    if motivo_norm == "DOLOR":
+    # ----------------------------------------------
+    # INTERACCIONES
+    # ----------------------------------------------
 
-        secciones = extraer_secciones(texto)
+    if tipo == "Interacción":
 
-        for titulo, descripcion in secciones:
-
-            if "RABDOMIOLISIS" in titulo:
-                return descripcion[:900]
-
-    # TRAJENTA: motivo DIABETES.
-    # La primera advertencia no tiene título entre corchetes.
-    if motivo_norm == "DIABETES":
-
-        coincidencia = re.search(
-            r"^(.*?)(?=\s*-\s*\[PANCREATITIS\])",
-            contenido,
-            flags=re.IGNORECASE | re.DOTALL
-        )
-
-        if coincidencia:
-
-            descripcion = re.sub(
-                r"\s+",
-                " ",
-                coincidencia.group(1)
-            ).strip()
-
-            descripcion = re.sub(
-                r"^[-\s]+",
-                "",
-                descripcion
+        if "HEMORRAG" in t or "SANGRADO" in t:
+            return (
+                "La asociación puede aumentar el riesgo de hemorragia. "
+                "Conviene vigilar posibles signos de sangrado."
             )
 
-            if descripcion:
-                return descripcion
+        if "HIPOGLUCEM" in t and (
+            "BETABLOQUE" in t or "BISOPROLOL" in t
+        ):
+            return (
+                "Puede aumentar el riesgo de hipoglucemia y enmascarar "
+                "algunos de sus síntomas."
+            )
 
-    return resumen_texto_original(texto)
+        if "HIPOGLUCEM" in t:
+            return (
+                "La asociación puede alterar el control glucémico "
+                "y aumentar el riesgo de hipoglucemia."
+            )
 
+        if "DIURETICO" in t and (
+            "AINE" in t or "METAMIZOL" in t
+        ):
+            return (
+                "La asociación puede reducir el efecto diurético "
+                "y afectar a la función renal."
+            )
 
-# ==================================================
-# RESUMEN DEL TEXTO ORIGINAL
-# ==================================================
+        if "BISFOSFONATO" in t or "ABSORCION" in t:
+            return (
+                "La administración conjunta puede reducir la absorción "
+                "del bisfosfonato y su efecto terapéutico."
+            )
 
-def resumen_texto_original(texto):
+        return (
+            "La alerta señala una posible interacción entre los "
+            "medicamentos. Consultar el detalle en NODOFARMA."
+        )
 
-    contenido = extraer_texto_alerta(texto)
-    contenido = re.sub(r"\s+", " ", contenido).strip()
+    # ----------------------------------------------
+    # PRECAUCIONES
+    # ----------------------------------------------
 
-    return contenido
+    if tipo == "Precaución":
+
+        if "RABDOMIOLISIS" in t:
+            return (
+                "Existe riesgo de daño muscular, incluida rabdomiólisis. "
+                "Vigilar dolor o debilidad muscular."
+            )
+
+        if (
+            "DIABETES MELLITUS TIPO 1" in t
+            or "DIABETES TIPO 1" in t
+        ):
+            return (
+                "La linagliptina no se espera eficaz para tratar "
+                "la diabetes mellitus tipo 1."
+            )
+
+        if "INSUFICIENCIA RENAL" in t:
+            return (
+                "Se recomienda precaución en pacientes con insuficiencia "
+                "renal. Consultar las condiciones de uso en NODOFARMA."
+            )
+
+        if "HEPATOTOXICIDAD" in t:
+            return (
+                "Se advierte de un posible riesgo de toxicidad hepática. "
+                "Consultar las condiciones de vigilancia en NODOFARMA."
+            )
+
+        if "PANCREATITIS" in t:
+            return (
+                "Se ha descrito pancreatitis como posible riesgo asociado "
+                "al medicamento."
+            )
+
+        if "HIPERSENSIBILIDAD" in t:
+            return (
+                "Se advierte de posibles reacciones de hipersensibilidad. "
+                "Consultar el detalle en NODOFARMA."
+            )
+
+        if "MIASTENIA GRAVE" in t:
+            return (
+                "Se recomienda precaución en pacientes con miastenia "
+                "grave por el posible empeoramiento de los síntomas."
+            )
+
+        if "NEUMONIA INTERSTICIAL" in t:
+            return (
+                "Se ha descrito un posible riesgo de enfermedad pulmonar "
+                "intersticial. Consultar el detalle en NODOFARMA."
+            )
+
+        if "PENFIGOIDE AMPOLLOSO" in t:
+            return (
+                "Se ha descrito penfigoide ampolloso como posible "
+                "reacción asociada al medicamento."
+            )
+
+        if "DOLOR OSTEOMUSCULAR" in t:
+            return (
+                "Se advierte de posibles efectos musculoesqueléticos. "
+                "Consultar el detalle en NODOFARMA."
+            )
+
+        return (
+            "El medicamento presenta una precaución relacionada con "
+            f"{motivo.lower()}. Consultar el detalle en NODOFARMA."
+        )
+
+    # ----------------------------------------------
+    # CONTRAINDICACIONES
+    # ----------------------------------------------
+
+    if tipo == "Contraindicación":
+        return (
+            "La alerta identifica una posible contraindicación. "
+            "Revisar la situación del tratamiento en NODOFARMA."
+        )
+
+    # ----------------------------------------------
+    # DUPLICIDADES
+    # ----------------------------------------------
+
+    if tipo == "Duplicidad":
+
+        if "SOBREDOSIS" in t:
+            return (
+                "La duplicidad puede provocar una dosis total excesiva "
+                "y aumentar el riesgo de sobredosis."
+            )
+
+        return (
+            "Se ha detectado una posible duplicidad de tratamiento. "
+            "Comprobar si la combinación es intencionada."
+        )
+
+    # ----------------------------------------------
+    # REACCIONES ADVERSAS
+    # ----------------------------------------------
+
+    if tipo == "Reacción adversa":
+        return (
+            "La alerta recoge una posible reacción adversa. "
+            "No confirma que se haya producido en el paciente."
+        )
+
+    return (
+        "No se ha podido generar un resumen automático. "
+        "Consultar el detalle de la alerta en NODOFARMA."
+    )
 
 
 # ==================================================
@@ -430,76 +512,6 @@ def clasificar_importancia(texto, tipo):
         return "Media (orientativa)"
 
     return "No clasificada"
-
-
-# ==================================================
-# RESUMEN POR TIPO
-# ==================================================
-
-def extraer_resumen(texto, tipo, motivo):
-
-    t = normalizar(texto)
-
-    if tipo == "Precaución":
-        return extraer_advertencia_precaucion(texto, motivo)
-
-    if tipo == "Interacción":
-
-        if "HEMORRAG" in t:
-            return (
-                "La asociación puede aumentar el riesgo de hemorragia. "
-                "Se recomienda precaución y vigilancia clínica ante "
-                "posibles signos de sangrado."
-            )
-
-        if "HIPOGLUCEM" in t and "BETABLOQUE" in t:
-            return (
-                "La asociación puede aumentar el riesgo de hipoglucemia. "
-                "Los betabloqueantes pueden enmascarar algunos de sus "
-                "síntomas."
-            )
-
-        if "HIPOGLUCEM" in t:
-            return (
-                "La alerta señala una posible alteración del control "
-                "glucémico y riesgo de hipoglucemia."
-            )
-
-        if "DIURETICO" in t and (
-            "AINE" in t or "METAMIZOL" in t
-        ):
-            return (
-                "La asociación puede reducir el efecto diurético y "
-                "antihipertensivo y afectar a la función renal."
-            )
-
-        if "BISFOSFONATO" in t or "ABSORCION" in t:
-            return (
-                "La administración conjunta puede reducir la absorción "
-                "del bisfosfonato y disminuir su actividad terapéutica."
-            )
-
-        return resumen_texto_original(texto)
-
-    if tipo == "Duplicidad":
-
-        if "SOBREDOSIS" in t:
-            return (
-                "La duplicidad puede provocar una dosis total excesiva "
-                "del medicamento y aumentar el riesgo de sobredosis."
-            )
-
-        return resumen_texto_original(texto)
-
-    if tipo == "Reacción adversa":
-        return (
-            "La ficha del medicamento recoge posibles reacciones "
-            "adversas. La alerta no confirma que se hayan producido "
-            "en el paciente. "
-            + resumen_texto_original(texto)
-        )
-
-    return resumen_texto_original(texto)
 
 
 # ==================================================
@@ -534,7 +546,7 @@ def analizar_alerta(texto):
         "Fármacos implicados": farmacos_texto,
         "Motivo": motivo,
         "Importancia": importancia,
-        "Resumen / advertencia": resumen,
+        "Resumen": resumen,
         "Nº alertas": 1
     }
 
@@ -589,7 +601,7 @@ if st.button("Analizar alertas", type="primary"):
                 use_container_width=True,
                 hide_index=True,
                 height=600,
-                row_height=500,
+                row_height=90,
                 column_config={
                     "Tipo": st.column_config.TextColumn(
                         "Tipo",
@@ -607,8 +619,8 @@ if st.button("Analizar alertas", type="primary"):
                         "Importancia",
                         width="medium"
                     ),
-                    "Resumen / advertencia": st.column_config.TextColumn(
-                        "Resumen / advertencia",
+                    "Resumen": st.column_config.TextColumn(
+                        "Resumen",
                         width="large"
                     ),
                     "Nº alertas": st.column_config.NumberColumn(
@@ -627,7 +639,7 @@ if st.button("Analizar alertas", type="primary"):
                     "Fármacos implicados",
                     "Motivo",
                     "Importancia",
-                    "Resumen / advertencia",
+                    "Resumen",
                     "Nº alertas"
                 ],
                 delimiter=";"
@@ -651,9 +663,9 @@ if st.button("Analizar alertas", type="primary"):
 st.divider()
 
 st.caption(
-    "La clasificación de importancia es orientativa y no corresponde "
-    "a una clasificación oficial de NODOFARMA. Los resultados deben "
-    "ser revisados y validados por el farmacéutico. Esta herramienta "
-    "facilita la organización de la información y no sustituye "
-    "el criterio profesional."
+    "Los resúmenes son orientativos y se generan mediante reglas "
+    "automáticas. La clasificación de importancia no es oficial "
+    "de NODOFARMA. El farmacéutico debe revisar cada alerta en "
+    "NODOFARMA y validar la información. Esta herramienta no "
+    "sustituye el criterio profesional."
 )
