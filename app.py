@@ -67,8 +67,6 @@ def detectar_medicamentos(texto):
 
 
 def extraer_bloques(texto):
-    # Reconoce los tipos de alerta cuando aparecen en el texto.
-    # También permite alertas que empiezan por el código de medicamentos.
     patron = (
         r"(?=(?:INTERACCION|REACCION ADVERSA|"
         r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD))"
@@ -98,8 +96,6 @@ def detectar_tipo(bloque):
         if clave in t:
             return valor
 
-    # Las interacciones que empiezan por el código
-    # de los medicamentos suelen contener EFECTO.
     if "EFECTO" in t:
         return "Interacción"
 
@@ -154,7 +150,7 @@ def extraer_importancia(bloque):
             r"\s+", " ", resultados[-1]
         ).strip()
 
-    return "No indicada en un apartado identificable."
+    return ""
 
 
 def clasificar_importancia(tipo, bloque):
@@ -175,45 +171,103 @@ def clasificar_importancia(tipo, bloque):
     return "No clasificada"
 
 
-def extraer_resumen(bloque, tipo):
-    # Buscar el apartado IMPORTANCIA
-    apartados = re.findall(
-        r"IMPORTANCIA\s*(.*?)(?=MECANISMO|REFERENCIAS|BIBLIOGRAFIA|IMPORTANCIA|$)",
-        bloque,
-        re.IGNORECASE | re.DOTALL
-    )
+def extraer_resumen(bloque, tipo, motivo):
+    importancia = extraer_importancia(bloque)
+    texto = normalizar(bloque)
+    motivo_norm = normalizar(motivo)
 
-    if apartados:
-        resumen = apartados[-1].strip()
-    else:
-        resumen = ""
+    # INTERACCIONES
+    if tipo == "Interacción":
 
-    if not resumen:
-        partes = re.split(
-            r"Alerta Revisada|Crear incidencia",
-            bloque,
-            flags=re.IGNORECASE
+        if "HEMORRAG" in texto:
+            return (
+                "La asociación puede aumentar el riesgo de hemorragia. "
+                "Se recomienda precaución y vigilancia clínica ante "
+                "posibles signos de sangrado."
+            )
+
+        if "HIPOGLUCEM" in texto:
+            if "BETABLOQUE" in texto:
+                return (
+                    "La asociación puede aumentar el riesgo de "
+                    "hipoglucemia. Además, los betabloqueantes pueden "
+                    "enmascarar algunos de sus síntomas."
+                )
+            return (
+                "La asociación puede aumentar el riesgo de "
+                "hipoglucemia. Conviene prestar atención al control "
+                "de la glucemia."
+            )
+
+        if "DIURETICO" in texto and (
+            "AINE" in texto or "METAMIZOL" in texto
+        ):
+            return (
+                "La asociación puede reducir el efecto diurético "
+                "y antihipertensivo y afectar a la función renal."
+            )
+
+        if "BISFOSFONATO" in texto or "ABSORCION" in texto:
+            return (
+                "La administración conjunta puede reducir la "
+                "absorción y la actividad terapéutica del bisfosfonato."
+            )
+
+        if importancia:
+            frases = re.split(r"(?<=[.!?])\s+", importancia)
+            resumen = " ".join(frases[:2]).strip()
+            return resumen[:400]
+
+        return "Revisar el motivo y la información de la interacción original."
+
+    # DUPLICIDADES
+    if tipo == "Duplicidad":
+        if "SOBREDOSIS" in texto:
+            return (
+                "La duplicidad puede provocar una dosis total excesiva "
+                "del medicamento y aumentar el riesgo de sobredosis."
+            )
+
+        if importancia:
+            return importancia[:400]
+
+        return "Revisar la posible duplicidad y la dosis total administrada."
+
+    # CONTRAINDICACIONES
+    if tipo == "Contraindicación":
+        return (
+            "NODOFARMA señala una contraindicación relacionada con "
+            + motivo.lower()
+            + ". Es necesario comprobar si esta circunstancia está "
+            "presente en el paciente."
         )
-        resumen = partes[-1].strip() if len(partes) > 1 else bloque
 
-    resumen = re.sub(r"\s+", " ", resumen).strip()
+    # PRECAUCIONES
+    if tipo == "Precaución":
+        return (
+            "La alerta señala una precaución de uso relacionada con "
+            + motivo.lower()
+            + ". Conviene comprobar esta circunstancia y valorar "
+            "la situación clínica."
+        )
 
-    # Dos frases como máximo
-    frases = re.split(r"(?<=[.!?])\s+", resumen)
-    resumen = " ".join(frases[:2]).strip()
-
-    # Longitud máxima
-    if len(resumen) > 400:
-        resumen = resumen[:397].rsplit(" ", 1)[0] + "..."
-
+    # REACCIONES ADVERSAS
     if tipo == "Reacción adversa":
-        resumen = (
-            "La alerta recoge posibles reacciones adversas; "
+        if "DOLOR" in motivo_norm:
+            return (
+                "La ficha del medicamento recoge el dolor "
+                "musculoesquelético como posible reacción adversa. "
+                "La alerta no confirma que se haya producido "
+                "en el paciente."
+            )
+
+        return (
+            "La alerta recoge posibles reacciones adversas, pero "
             "no confirma que se hayan producido en el paciente. "
-            + resumen
+            + (importancia[:180] if importancia else "")
         )
 
-    return resumen if resumen else "Revisar alerta original."
+    return "Revisar alerta original."
 
 
 def analizar_alertas(texto):
@@ -228,7 +282,7 @@ def analizar_alertas(texto):
         motivo = detectar_motivo(bloque, tipo)
         medicamentos = detectar_medicamentos(bloque)
         importancia = clasificar_importancia(tipo, bloque)
-        resumen = extraer_resumen(bloque, tipo)
+        resumen = extraer_resumen(bloque, tipo, motivo)
 
         resultados.append({
             "Tipo": tipo,
@@ -313,8 +367,9 @@ if st.button("Analizar alertas", type="primary"):
             )
 
             st.warning(
-                "La importancia es orientativa y debe ser revisada "
-                "por el farmacéutico."
+                "La importancia es orientativa y no representa "
+                "una clasificación oficial de NODOFARMA. "
+                "Debe ser validada por el farmacéutico."
             )
 
         else:
