@@ -105,20 +105,54 @@ st.markdown(
             color: #111827;
         }
         .tarjeta-derivacion {
-            background-color: #FFF5F5;
-            border-left: 5px solid #C0392B;
+            background-color: #EBF5FB;
+            border-left: 5px solid #2471A3;
             padding: 12px 16px;
             border-radius: 6px;
             margin-bottom: 10px;
             color: #1f2937;
         }
         .tarjeta-prmrnm {
-            background-color: #F4F6F9;
-            border-left: 5px solid #2C3E50;
+            background-color: #EAFAF1;
+            border-left: 5px solid #1E8449;
             padding: 12px 16px;
             border-radius: 6px;
             margin-bottom: 10px;
             color: #1f2937;
+        }
+
+        /* Colores de los 3 botones de acción */
+        div[data-testid="stHorizontalBlock"] > div:nth-child(1) button {
+            background-color: #C0392B !important;
+            color: #FFFFFF !important;
+            border: 1px solid #A93226 !important;
+            font-weight: 600;
+        }
+        div[data-testid="stHorizontalBlock"] > div:nth-child(1) button:hover {
+            background-color: #A93226 !important;
+            color: #FFFFFF !important;
+        }
+
+        div[data-testid="stHorizontalBlock"] > div:nth-child(2) button {
+            background-color: #1E8449 !important;
+            color: #FFFFFF !important;
+            border: 1px solid #196F3D !important;
+            font-weight: 600;
+        }
+        div[data-testid="stHorizontalBlock"] > div:nth-child(2) button:hover {
+            background-color: #196F3D !important;
+            color: #FFFFFF !important;
+        }
+
+        div[data-testid="stHorizontalBlock"] > div:nth-child(3) button {
+            background-color: #2471A3 !important;
+            color: #FFFFFF !important;
+            border: 1px solid #1F618D !important;
+            font-weight: 600;
+        }
+        div[data-testid="stHorizontalBlock"] > div:nth-child(3) button:hover {
+            background-color: #1F618D !important;
+            color: #FFFFFF !important;
         }
     </style>
     """,
@@ -388,10 +422,6 @@ def es_de_mucha_importancia(row: pd.Series) -> tuple[bool, str]:
 
 
 def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
-    """
-    Orienta cada alerta extraída hacia PRM (condición/causa potencial) o RNM (resultado clínico)
-    a partir únicamente de los campos extraídos en la alerta.
-    """
     tipo = str(row["Tipo de alerta"])
     resumen = str(row["Resumen del motivo"])
     texto = sin_tildes(f"{tipo} {row['Motivo']} {resumen}")
@@ -444,7 +474,6 @@ def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
             "Valorar relevancia clínica en el contexto del paciente y pauta de administración.",
         )
 
-    # Precaución
     if any(k in texto for k in ["reduccion", "perdida", "eficacia", "insuficiente"]):
         return (
             "RNM · Inefectividad potencial (precaución)",
@@ -552,6 +581,26 @@ def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
     """
 
 
+def asegurar_datos_analizados(texto_raw: str) -> bool:
+    if texto_raw.strip():
+        bloques = extraer_bloques(texto_raw)
+        if not bloques:
+            st.error(
+                "No se han podido separar las alertas. Revisa que el texto pegado incluya "
+                "los encabezados de NODOFARMA (INTERACCIÓN, CONTRAINDICACIÓN, PRECAUCIÓN, REACCIÓN ADVERSA o DUPLICIDAD)."
+            )
+            return False
+        resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
+        st.session_state.df_alertas = pd.DataFrame(resultados)
+        return True
+
+    if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
+        st.warning("Primero pega y analiza alertas para poder usar esta vista.")
+        return False
+
+    return True
+
+
 st.title("💊 Analizador de Alertas NODOFARMA")
 st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para revisarlas agrupadas por tipo.")
 
@@ -561,11 +610,13 @@ texto_usuario = st.text_area(
     placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
 )
 
-col_btn1, col_btn2, _ = st.columns([1.4, 1.4, 3.2])
+col_btn1, col_btn2, col_btn3, _ = st.columns([1.4, 1.4, 1.5, 1.7])
 with col_btn1:
     pulsado_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
 with col_btn2:
-    pulsado_prm_rnm = st.button("Ver PRM y RNM", use_container_width=True)
+    pulsado_prm_rnm = st.button("PRM y RNM", use_container_width=True)
+with col_btn3:
+    pulsado_derivacion = st.button("Derivación (principales)", use_container_width=True)
 
 if pulsado_analizar:
     if not texto_usuario.strip():
@@ -583,27 +634,24 @@ if pulsado_analizar:
             st.session_state.vista_activa = "alertas"
 
 if pulsado_prm_rnm:
-    if texto_usuario.strip():
-        bloques = extraer_bloques(texto_usuario)
-        if bloques:
-            resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
-            st.session_state.df_alertas = pd.DataFrame(resultados)
-    if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
-        st.warning("Primero pega y analiza alertas para poder ver su orientación de PRM y RNM.")
-    else:
+    if asegurar_datos_analizados(texto_usuario):
         st.session_state.vista_activa = "prm_rnm"
+
+if pulsado_derivacion:
+    if asegurar_datos_analizados(texto_usuario):
+        st.session_state.vista_activa = "derivacion"
 
 df = st.session_state.df_alertas
 
 if df is not None and not df.empty:
     if st.session_state.vista_activa == "prm_rnm":
         st.markdown("---")
-        st.subheader("📋 Vista de PRM y RNM (orientación a partir de las alertas)")
+        st.subheader("📋 PRM y RNM (orientación a partir de las alertas)")
         st.caption(
             "Clasificación orientativa en PRM y RNM basada únicamente en los datos extraídos de cada alerta; "
             "no sustituye la valoración clínica ni los datos de historia del paciente."
         )
-        if st.button("⬅️ Volver a la tabla de alertas"):
+        if st.button("⬅️ Volver a las alertas"):
             st.session_state.vista_activa = "alertas"
             st.rerun()
 
@@ -659,33 +707,16 @@ if df is not None and not df.empty:
             else:
                 st.info("No se han clasificado alertas en RNM en esta tanda.")
 
-    else:
-        st.success(f"Alertas generadas: **{len(df)}**")
-
-        st.markdown(
-            """
-            <div class="leyenda-container">
-                <strong>Leyenda de colores:</strong>
-                <span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>
-                <span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>
-                <span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        tipos_presentes = [t for t in ORDEN_TIPOS if (df["Tipo de alerta"] == t).any()]
-        otros_tipos = [t for t in df["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
-
-        for tipo_grupo in tipos_presentes + otros_tipos:
-            sub_df = df[df["Tipo de alerta"] == tipo_grupo]
-            total_grupo = int(sub_df["Nº alertas"].sum())
-            titulo_exp = f"{tipo_grupo} ({total_grupo})"
-            with st.expander(titulo_exp, expanded=True):
-                st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
-
+    elif st.session_state.vista_activa == "derivacion":
         st.markdown("---")
-        st.subheader("🚨 Principales (mucha importancia — valorar derivación)")
+        st.subheader("🚨 Principales para derivación (mucha importancia)")
+        st.caption(
+            "Solo alertas de máxima importancia con impacto clínico relevante o contraindicación registrada; "
+            "el criterio clínico final corresponde al farmacéutico en la dispensación."
+        )
+        if st.button("⬅️ Volver a las alertas"):
+            st.session_state.vista_activa = "alertas"
+            st.rerun()
 
         principales = []
         for _, fila in df.iterrows():
@@ -717,6 +748,31 @@ if df is not None and not df.empty:
                 )
         else:
             st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
+
+    else:
+        st.success(f"Alertas generadas: **{len(df)}**")
+
+        st.markdown(
+            """
+            <div class="leyenda-container">
+                <strong>Leyenda de colores:</strong>
+                <span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>
+                <span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>
+                <span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        tipos_presentes = [t for t in ORDEN_TIPOS if (df["Tipo de alerta"] == t).any()]
+        otros_tipos = [t for t in df["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
+
+        for tipo_grupo in tipos_presentes + otros_tipos:
+            sub_df = df[df["Tipo de alerta"] == tipo_grupo]
+            total_grupo = int(sub_df["Nº alertas"].sum())
+            titulo_exp = f"{tipo_grupo} ({total_grupo})"
+            with st.expander(titulo_exp, expanded=True):
+                st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
 
         csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
         st.download_button(
