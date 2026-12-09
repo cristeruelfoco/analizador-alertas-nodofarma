@@ -942,4 +942,90 @@ if df is not None and not df.empty:
                     unsafe_allow_html=True,
                 )
 
-    elif st.session
+    elif st.session_state.vista == "derivacion":
+        st.markdown("---")
+        st.subheader("🚨 Principales para derivación (mucha importancia)")
+        if st.button("⬅️ Volver a las alertas"):
+            st.session_state.vista = "alertas"
+            st.rerun()
+        prio_items = []
+        for _, fila in df.iterrows():
+            ok, ori = es_mucha_importancia(fila)
+            if ok:
+                prio_items.append(
+                    {
+                        "tipo": str(fila["Tipo de alerta"]),
+                        "farmacos": str(fila["Fármacos implicados"]),
+                        "motivo": str(fila["Motivo"]),
+                        "grado": str(fila["Grado"]),
+                        "resumen": str(fila["Resumen del motivo"]),
+                        "ori": ori,
+                    }
+                )
+        if prio_items:
+            for it in prio_items:
+                st.markdown(
+                    f'<div class="tarjeta-derivacion"><div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em></div>'
+                    f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
+                    f'<div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>'
+                    f'<div><small>{html.escape(it["ori"])}</small></div></div>',
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
+
+    else:
+        st.success(f"Alertas generadas: **{len(df)}**")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total alertas", len(df))
+        m2.metric("Importante", int((df["Grado"] == "Importante").sum()))
+        m3.metric("Media", int((df["Grado"] == "Media").sum()))
+        m4.metric("Sin importancia", int((df["Grado"] == "Sin importancia").sum()))
+
+        st.selectbox("Filtrar por grado:", ["Todas", "Importante", "Media", "Sin importancia"], key="filtro_grado")
+        df_f = df if st.session_state.filtro_grado == "Todas" else df[df["Grado"] == st.session_state.filtro_grado]
+
+        st.markdown(
+            '<div class="leyenda-container"><strong>Leyenda de colores:</strong>'
+            '<span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>'
+            '<span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>'
+            '<span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span></div>',
+            unsafe_allow_html=True,
+        )
+
+        if df_f.empty:
+            st.info(f"No hay alertas con grado '{st.session_state.filtro_grado}'.")
+        else:
+            tipos_p = [t for t in ORDEN_TIPOS if (df_f["Tipo de alerta"] == t).any()]
+            otros_t = [t for t in df_f["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
+            for tg in tipos_p + otros_t:
+                sub = df_f[df_f["Tipo de alerta"] == tg]
+                with st.expander(f"{tg} ({len(sub)})", expanded=True):
+                    st.markdown(renderizar_tabla(sub), unsafe_allow_html=True)
+
+        with st.expander("🗑️ Borrar alertas de la tanda actual", expanded=False):
+            mapa_act = {
+                f"#{i + 1} · [{r['Tipo de alerta']}] {r['Fármacos implicados']} — {r['Motivo']} ({r['Grado']})": i
+                for i, r in df.reset_index(drop=True).iterrows()
+            }
+            sel_del = st.multiselect("Selecciona alertas a eliminar:", list(mapa_act.keys()), key="ms_del_act")
+            if st.button("🗑️ Eliminar seleccionadas", key="btn_del_act"):
+                if sel_del:
+                    borrar_activas([mapa_act[x] for x in sel_del])
+                    st.rerun()
+
+        g1, g2, g3, _ = st.columns([1.8, 1.2, 1.5, 1.5])
+        with g1:
+            nom_t = st.text_input("Nombre de la tanda:", placeholder="Ej. Mostrador mañana...", label_visibility="collapsed", key="nom_t_inp")
+        with g2:
+            if st.button("💾 Guardar tanda", use_container_width=True):
+                guardar_tanda(df, nom_t)
+                st.toast("Tanda guardada.")
+        with g3:
+            st.download_button(
+                label="📥 Descargar CSV",
+                data=df.to_csv(index=False, sep=";").encode("utf-8-sig"),
+                file_name="alertas_nodofarma.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
