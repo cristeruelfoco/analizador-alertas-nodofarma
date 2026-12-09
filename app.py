@@ -596,4 +596,314 @@ def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
             else:
                 celdas.append(f"<td>{html.escape(valor)}</td>")
 
-        filas_html.append(f'<tr class="{clase_fila}">{"".
+        filas_html.append(f'<tr class="{clase_fila}">{"".join(celdas)}</tr>')
+
+    cabeceras_html = "".join(f"<th>{html.escape(col)}</th>" for col in columnas_visibles)
+    return f"""
+    <table class="tabla-nodofarma">
+        <thead>
+            <tr>{cabeceras_html}</tr>
+        </thead>
+        <tbody>
+            {"".join(filas_html)}
+        </tbody>
+    </table>
+    """
+
+
+def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str = ""):
+    if st.button("📄 Generar documento de derivación al médico", key=f"btn_toggle_doc_{clave_sufijo}"):
+        st.session_state.mostrar_doc_medico = not st.session_state.mostrar_doc_medico
+
+    if not st.session_state.mostrar_doc_medico:
+        return
+
+    st.markdown("#### 📄 Documento para enviar al médico")
+    opciones = {
+        f"#{idx + 1} · [{fila['Tipo de alerta']}] {fila['Fármacos implicados']} — {fila['Motivo']} ({fila['Grado']})": fila
+        for idx, fila in df_base.iterrows()
+    }
+    etiqueta_elegida = st.selectbox(
+        "Selecciona cualquiera de las alertas analizadas:",
+        list(opciones.keys()),
+        key=f"sel_doc_medico_{clave_sufijo}",
+    )
+    fila_sel = opciones[etiqueta_elegida]
+
+    obs_extra = st.text_input(
+        "Observaciones adicionales (opcional):",
+        placeholder="Ej. Paciente refiere síntomas, consulta previa, duda de pauta...",
+        key=f"obs_doc_medico_{clave_sufijo}",
+    )
+
+    borrador_doc = st.text_area(
+        "Texto del documento (editable antes de descargar):",
+        value=redactar_documento_medico(fila_sel, obs_extra),
+        height=230,
+        key=f"area_doc_medico_{clave_sufijo}",
+    )
+
+    nombre_base = (
+        re.sub(r"[^a-zA-Z0-9_-]+", "_", str(fila_sel["Fármacos implicados"]))[:40].strip("_")
+        or "alerta"
+    )
+    col_d1, col_d2, _ = st.columns([1.4, 1.4, 3.2])
+    with col_d1:
+        st.download_button(
+            label="📥 Descargar (.txt)",
+            data=borrador_doc.encode("utf-8-sig"),
+            file_name=f"derivacion_medico_{nombre_base}.txt",
+            mime="text/plain",
+            key=f"dl_txt_{clave_sufijo}",
+        )
+    with col_d2:
+        st.download_button(
+            label="📥 Descargar (.md)",
+            data=borrador_doc.encode("utf-8-sig"),
+            file_name=f"derivacion_medico_{nombre_base}.md",
+            mime="text/markdown",
+            key=f"dl_md_{clave_sufijo}",
+        )
+
+
+def asegurar_datos_analizados(texto_raw: str) -> bool:
+    if texto_raw.strip():
+        bloques = extraer_bloques(texto_raw)
+        if not bloques:
+            st.error(
+                "No se han podido separar las alertas. Revisa que el texto pegado incluya "
+                "los encabezados de NODOFARMA (INTERACCIÓN, CONTRAINDICACIÓN, PRECAUCIÓN, REACCIÓN ADVERSA o DUPLICIDAD)."
+            )
+            return False
+        resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
+        st.session_state.df_alertas = pd.DataFrame(resultados)
+        return True
+
+    if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
+        st.warning("Primero pega y analiza alertas para poder usar esta vista.")
+        return False
+
+    return True
+
+
+def limpiar_todo():
+    st.session_state.texto_alerta_input = ""
+    st.session_state.df_alertas = None
+    st.session_state.vista_activa = "alertas"
+    st.session_state.filtro_grado = "Todas"
+    st.session_state.mostrar_doc_medico = False
+
+
+st.title("💊 Analizador de Alertas NODOFARMA")
+st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para revisarlas agrupadas por tipo.")
+
+texto_usuario = st.text_area(
+    "Pega aquí el texto de las alertas:",
+    height=220,
+    key="texto_alerta_input",
+    placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
+)
+
+col_btn1, col_btn2, col_btn3, col_btn4, _ = st.columns([1.3, 1.3, 1.5, 1.0, 0.9])
+with col_btn1:
+    pulsado_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
+with col_btn2:
+    pulsado_prm_rnm = st.button("PRM y RNM", use_container_width=True)
+with col_btn3:
+    pulsado_derivacion = st.button("Derivación (principales)", use_container_width=True)
+with col_btn4:
+    st.button("Limpiar", on_click=limpiar_todo, use_container_width=True)
+
+if pulsado_analizar:
+    if not texto_usuario.strip():
+        st.warning("Por favor, pega el texto de al menos una alerta antes de analizar.")
+    else:
+        bloques = extraer_bloques(texto_usuario)
+        if not bloques:
+            st.error(
+                "No se han podido separar las alertas. Revisa que el texto pegado incluya "
+                "los encabezados de NODOFARMA (INTERACCIÓN, CONTRAINDICACIÓN, PRECAUCIÓN, REACCIÓN ADVERSA o DUPLICIDAD)."
+            )
+        else:
+            resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
+            st.session_state.df_alertas = pd.DataFrame(resultados)
+            st.session_state.vista_activa = "alertas"
+
+if pulsado_prm_rnm:
+    if asegurar_datos_analizados(texto_usuario):
+        st.session_state.vista_activa = "prm_rnm"
+
+if pulsado_derivacion:
+    if asegurar_datos_analizados(texto_usuario):
+        st.session_state.vista_activa = "derivacion"
+
+df = st.session_state.df_alertas
+
+if df is not None and not df.empty:
+    if st.session_state.vista_activa == "prm_rnm":
+        st.markdown("---")
+        st.subheader("📋 PRM y RNM (orientación a partir de las alertas)")
+        st.caption(
+            "Clasificación orientativa en PRM y RNM basada únicamente en los datos extraídos de cada alerta; "
+            "no sustituye la valoración clínica ni los datos de historia del paciente."
+        )
+        if st.button("⬅️ Volver a las alertas"):
+            st.session_state.vista_activa = "alertas"
+            st.rerun()
+
+        filas_prm = []
+        filas_rnm = []
+        for _, fila in df.iterrows():
+            categoria, detalle, accion = clasificar_prm_rnm(fila)
+            item = {
+                "categoria": categoria,
+                "tipo": str(fila["Tipo de alerta"]),
+                "farmacos": str(fila["Fármacos implicados"]),
+                "motivo": str(fila["Motivo"]),
+                "grado": str(fila["Grado"]),
+                "detalle": detalle,
+                "accion": accion,
+            }
+            if categoria.startswith("PRM"):
+                filas_prm.append(item)
+            else:
+                filas_rnm.append(item)
+
+        with st.expander(f"PRM — Problemas relacionados con medicamentos ({len(filas_prm)})", expanded=True):
+            if filas_prm:
+                for it in filas_prm:
+                    st.markdown(
+                        f"""
+                        <div class="tarjeta-prmrnm">
+                            <div><strong>{html.escape(it["categoria"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>
+                            <div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>
+                            <div><strong>Detalle:</strong> {html.escape(it["detalle"])}</div>
+                            <div><small><strong>Revisión sugerida:</strong> {html.escape(it["accion"])}</small></div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.info("No se han clasificado alertas en PRM en esta tanda.")
+
+        with st.expander(f"RNM — Resultados negativos asociados a la medicación ({len(filas_rnm)})", expanded=True):
+            if filas_rnm:
+                for it in filas_rnm:
+                    st.markdown(
+                        f"""
+                        <div class="tarjeta-prmrnm">
+                            <div><strong>{html.escape(it["categoria"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>
+                            <div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>
+                            <div><strong>Detalle:</strong> {html.escape(it["detalle"])}</div>
+                            <div><small><strong>Revisión sugerida:</strong> {html.escape(it["accion"])}</small></div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.info("No se han clasificado alertas en RNM en esta tanda.")
+
+    elif st.session_state.vista_activa == "derivacion":
+        st.markdown("---")
+        st.subheader("🚨 Principales para derivación (mucha importancia)")
+        st.caption(
+            "Solo alertas de máxima importancia con impacto clínico relevante o contraindicación registrada; "
+            "el criterio clínico final corresponde al farmacéutico en la dispensación."
+        )
+        if st.button("⬅️ Volver a las alertas"):
+            st.session_state.vista_activa = "alertas"
+            st.rerun()
+
+        principales = []
+        for _, fila in df.iterrows():
+            es_prioritaria, orientacion = es_de_mucha_importancia(fila)
+            if es_prioritaria:
+                principales.append(
+                    {
+                        "tipo": str(fila["Tipo de alerta"]),
+                        "farmacos": str(fila["Fármacos implicados"]),
+                        "motivo": str(fila["Motivo"]),
+                        "grado": str(fila["Grado"]),
+                        "resumen": str(fila["Resumen del motivo"]),
+                        "orientacion": orientacion,
+                    }
+                )
+
+        if principales:
+            for it in principales:
+                st.markdown(
+                    f"""
+                    <div class="tarjeta-derivacion">
+                        <div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em></div>
+                        <div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>
+                        <div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>
+                        <div><small>{html.escape(it["orientacion"])}</small></div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
+
+        st.markdown("---")
+        renderizar_bloque_documento_medico(df, clave_sufijo="deriv")
+
+    else:
+        total_imp = int((df["Grado"] == "Importante").sum())
+        total_med = int((df["Grado"] == "Media").sum())
+        total_sin = int((df["Grado"] == "Sin importancia").sum())
+
+        st.success(f"Alertas generadas: **{len(df)}**")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total alertas", len(df))
+        m2.metric("Importante", total_imp)
+        m3.metric("Media", total_med)
+        m4.metric("Sin importancia", total_sin)
+
+        st.selectbox(
+            "Filtrar por grado:",
+            ["Todas", "Importante", "Media", "Sin importancia"],
+            key="filtro_grado",
+        )
+
+        df_filtrado = (
+            df if st.session_state.filtro_grado == "Todas"
+            else df[df["Grado"] == st.session_state.filtro_grado]
+        )
+
+        st.markdown(
+            """
+            <div class="leyenda-container">
+                <strong>Leyenda de colores:</strong>
+                <span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>
+                <span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>
+                <span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if df_filtrado.empty:
+            st.info(f"No hay alertas con grado '{st.session_state.filtro_grado}' en esta tanda.")
+        else:
+            tipos_presentes = [t for t in ORDEN_TIPOS if (df_filtrado["Tipo de alerta"] == t).any()]
+            otros_tipos = [t for t in df_filtrado["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
+
+            for tipo_grupo in tipos_presentes + otros_tipos:
+                sub_df = df_filtrado[df_filtrado["Tipo de alerta"] == tipo_grupo]
+                total_grupo = int(sub_df["Nº alertas"].sum())
+                titulo_exp = f"{tipo_grupo} ({total_grupo})"
+                with st.expander(titulo_exp, expanded=True):
+                    st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
+
+        st.markdown("---")
+        renderizar_bloque_documento_medico(df, clave_sufijo="principal")
+
+        csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
+        st.download_button(
+            label="📥 Descargar tabla en CSV",
+            data=csv_data,
+            file_name="alertas_nodofarma.csv",
+            mime="text/csv",
+        )
