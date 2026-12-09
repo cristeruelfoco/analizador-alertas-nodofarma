@@ -2,9 +2,9 @@
 import streamlit as st
 import pandas as pd
 import re
-import csv
 import io
 import unicodedata
+import html
 
 
 # =========================================================
@@ -57,24 +57,12 @@ if not st.session_state.autenticado:
 # =========================================================
 
 MEDICAMENTOS = {
-    "Citalopram": [
-        "citalopram", "citalopram combix"
-    ],
-    "Apixaban": [
-        "apixaban", "eliquis"
-    ],
-    "Metamizol": [
-        "metamizol", "nolotil", "metamizol alter"
-    ],
-    "Furosemida": [
-        "furosemida", "seguril"
-    ],
-    "Bisoprolol": [
-        "bisoprolol"
-    ],
-    "Linagliptina": [
-        "linagliptina", "trajenta"
-    ],
+    "Citalopram": ["citalopram", "citalopram combix"],
+    "Apixaban": ["apixaban", "eliquis"],
+    "Metamizol": ["metamizol", "nolotil", "metamizol alter"],
+    "Furosemida": ["furosemida", "seguril"],
+    "Bisoprolol": ["bisoprolol"],
+    "Linagliptina": ["linagliptina", "trajenta"],
     "Ácido alendrónico": [
         "acido alendronico",
         "alendronico acido",
@@ -89,41 +77,21 @@ MEDICAMENTOS = {
         "carbonato calcico",
         "carbonato de calcio"
     ],
-    "Pitavastatina": [
-        "pitavastatina", "alipza"
-    ],
-    "Nitroglicerina": [
-        "nitroglicerina", "nitrofix", "minitran"
-    ],
-    "Ibuprofeno": [
-        "ibuprofeno"
-    ],
-    "Naproxeno": [
-        "naproxeno"
-    ],
-    "Omeprazol": [
-        "omeprazol"
-    ],
-    "Metformina": [
-        "metformina"
-    ],
-    "Insulina": [
-        "insulina"
-    ],
-    "Amlodipino": [
-        "amlodipino"
-    ],
-    "Losartán": [
-        "losartan"
-    ],
-    "Enalapril": [
-        "enalapril"
-    ],
-    "Sintrom": [
-        "sintrom", "acenocumarol"
-    ],
+    "Pitavastatina": ["pitavastatina", "alipza"],
+    "Nitroglicerina": ["nitroglicerina", "nitrofix", "minitran"],
+    "Ibuprofeno": ["ibuprofeno"],
+    "Naproxeno": ["naproxeno"],
+    "Omeprazol": ["omeprazol"],
+    "Metformina": ["metformina"],
+    "Insulina": ["insulina"],
+    "Amlodipino": ["amlodipino"],
+    "Losartán": ["losartan"],
+    "Enalapril": ["enalapril"],
+    "Sintrom": ["sintrom", "acenocumarol"],
     "Ácido acetilsalicílico": [
-        "acido acetilsalicilico", "aas", "aspirina"
+        "acido acetilsalicilico",
+        "aas",
+        "aspirina"
     ]
 }
 
@@ -135,11 +103,10 @@ MEDICAMENTOS = {
 def normalizar(texto):
     texto = str(texto).lower()
     texto = unicodedata.normalize("NFD", texto)
-    texto = "".join(
+    return "".join(
         c for c in texto
         if unicodedata.category(c) != "Mn"
     )
-    return texto
 
 
 def limpiar_texto(texto):
@@ -157,7 +124,6 @@ def limpiar_texto(texto):
 
 def detectar_medicamentos(texto):
     texto_normalizado = normalizar(texto)
-
     encontrados = []
 
     for principio, alias_lista in MEDICAMENTOS.items():
@@ -165,29 +131,45 @@ def detectar_medicamentos(texto):
 
         for alias in alias_lista:
             alias_normalizado = normalizar(alias)
-
-            patron = r"(?<![a-z0-9])" + re.escape(alias_normalizado) + r"(?![a-z0-9])"
+            patron = (
+                r"(?<![a-z0-9])"
+                + re.escape(alias_normalizado)
+                + r"(?![a-z0-9])"
+            )
 
             if re.search(patron, texto_normalizado):
                 coincidencias.append(alias)
 
         if coincidencias:
             alias_elegido = max(coincidencias, key=len)
+            alias_normalizado = normalizar(alias_elegido)
 
-            if principio == "Carbonato cálcico" and "flas" in normalizar(alias_elegido):
-                nombre = "Natecal D Flas"
-            elif principio == "Carbonato cálcico":
-                nombre = "Natecal D"
-            elif principio == "Ácido alendrónico" and "almus" in normalizar(alias_elegido):
-                nombre = "Ácido alendrónico Almus"
-            elif principio == "Pitavastatina" and "alipza" in normalizar(alias_elegido):
+            if principio == "Carbonato cálcico":
+                nombre = (
+                    "Natecal D Flas"
+                    if "flas" in alias_normalizado
+                    else "Natecal D"
+                )
+
+            elif principio == "Ácido alendrónico":
+                nombre = (
+                    "Ácido alendrónico Almus"
+                    if "almus" in alias_normalizado
+                    else "Ácido alendrónico"
+                )
+
+            elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
                 nombre = "Alipza (pitavastatina)"
-            elif principio == "Linagliptina" and "trajenta" in normalizar(alias_elegido):
+
+            elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
                 nombre = "Trajenta (linagliptina)"
-            elif principio == "Nitroglicerina" and "nitrofix" in normalizar(alias_elegido):
+
+            elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
                 nombre = "Nitrofix"
-            elif principio == "Nitroglicerina" and "minitran" in normalizar(alias_elegido):
+
+            elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
                 nombre = "Minitran"
+
             else:
                 nombre = principio
 
@@ -197,7 +179,7 @@ def detectar_medicamentos(texto):
 
 
 # =========================================================
-# DETECCIÓN DEL TIPO DE ALERTA
+# TIPO DE ALERTA
 # =========================================================
 
 TIPOS_ALERTA = [
@@ -233,7 +215,6 @@ def extraer_bloques(texto):
     )
 
     partes = re.split(patron, texto, flags=re.IGNORECASE)
-
     bloques = []
 
     for parte in partes:
@@ -278,28 +259,30 @@ MOTIVOS = [
 
 
 def detectar_motivo(bloque):
-    # El motivo se busca en la cabecera, antes de "Crear incidencia".
     cabecera = bloque.split("Crear incidencia")[0]
     cabecera_normalizada = normalizar(cabecera)
-
     coincidencias = []
 
     for motivo in MOTIVOS:
         motivo_normalizado = normalizar(motivo)
+        patron = (
+            r"(?<![a-z0-9])"
+            + re.escape(motivo_normalizado)
+            + r"(?![a-z0-9])"
+        )
 
-        patron = r"(?<![a-z0-9])" + re.escape(motivo_normalizado) + r"(?![a-z0-9])"
-
-        for coincidencia in re.finditer(patron, cabecera_normalizada):
+        for coincidencia in re.finditer(
+            patron,
+            cabecera_normalizada
+        ):
             coincidencias.append(
                 (coincidencia.start(), motivo)
             )
 
     if coincidencias:
         coincidencias.sort(key=lambda x: x[0])
-        motivo = coincidencias[-1][1]
-        return motivo.capitalize()
+        return coincidencias[-1][1].capitalize()
 
-    # En interacciones, el mecanismo puede aparecer en el cuerpo.
     if detectar_tipo(bloque) == "Interacción":
         cuerpo = bloque.split("Alerta Revisada")[-1]
 
@@ -316,21 +299,17 @@ def detectar_motivo(bloque):
 
 
 # =========================================================
-# RESÚMENES DE LAS ALERTAS
+# RESÚMENES
 # =========================================================
 
 def extraer_resumen(bloque, tipo, medicamentos, motivo):
     texto = normalizar(bloque)
     meds = normalizar(" ".join(medicamentos))
-
-    # INTERACCIONES
+    motivo_normalizado = normalizar(motivo)
 
     if tipo == "Interacción":
 
-        if (
-            "carbonato calcico" in meds
-            and "alendronico" in meds
-        ):
+        if "carbonato calcico" in meds and "alendronico" in meds:
             return (
                 "El calcio puede reducir la absorción del ácido "
                 "alendrónico y disminuir su efecto terapéutico. "
@@ -366,8 +345,6 @@ def extraer_resumen(bloque, tipo, medicamentos, motivo):
             "implicados. Revisar su relevancia clínica."
         )
 
-    # CONTRAINDICACIONES
-
     if tipo == "Contraindicación":
 
         if "pitavastatina" in meds and "cirugia" in texto:
@@ -381,29 +358,27 @@ def extraer_resumen(bloque, tipo, medicamentos, motivo):
             "la combinación o situación descrita. Requiere revisión."
         )
 
-    # PRECAUCIONES
-
     if tipo == "Precaución":
 
-        if "metamizol" in meds and "angina de pecho" in normalizar(motivo):
+        if "metamizol" in meds and "angina de pecho" in motivo_normalizado:
             return (
                 "En pacientes con angina de pecho debe tenerse en "
                 "cuenta el riesgo de hipotensión asociado al metamizol."
             )
 
-        if "metamizol" in meds and "cardiopatia isquemica" in normalizar(motivo):
+        if "metamizol" in meds and "cardiopatia isquemica" in motivo_normalizado:
             return (
                 "El metamizol puede producir hipotensión. Se recomienda "
                 "tener precaución en pacientes con cardiopatía isquémica."
             )
 
-        if "pitavastatina" in meds and "dolor" in normalizar(motivo):
+        if "pitavastatina" in meds and "dolor" in motivo_normalizado:
             return (
                 "La alerta advierte del riesgo de lesión muscular "
                 "y rabdomiólisis asociado a pitavastatina."
             )
 
-        if "linagliptina" in meds and "diabetes" in normalizar(motivo):
+        if "linagliptina" in meds and "diabetes" in motivo_normalizado:
             if "tipo 1" in texto or "diabetes mellitus tipo i" in texto:
                 return (
                     "La linagliptina no está indicada para el tratamiento "
@@ -439,15 +414,11 @@ def extraer_resumen(bloque, tipo, medicamentos, motivo):
             "indicada. Revisar el texto original."
         )
 
-    # REACCIONES ADVERSAS
-
     if tipo == "Reacción adversa":
         return (
             "La alerta recoge una posible reacción adversa asociada "
             "al medicamento. No implica que se haya producido en el paciente."
         )
-
-    # DUPLICIDADES
 
     if tipo == "Duplicidad":
         return (
@@ -462,7 +433,7 @@ def extraer_resumen(bloque, tipo, medicamentos, motivo):
 
 
 # =========================================================
-# CLASIFICACIÓN ORIENTATIVA DE IMPORTANCIA
+# IMPORTANCIA ORIENTATIVA
 # =========================================================
 
 def clasificar_importancia(tipo, bloque):
@@ -503,7 +474,6 @@ def analizar_alerta(bloque):
     tipo = detectar_tipo(bloque)
     medicamentos = detectar_medicamentos(bloque)
     motivo = detectar_motivo(bloque)
-
     importancia = clasificar_importancia(tipo, bloque)
 
     resumen = extraer_resumen(
@@ -525,20 +495,79 @@ def analizar_alerta(bloque):
 
 
 # =========================================================
-# COLORES DE LA TABLA
+# TABLA HTML CON TEXTO COMPLETO Y COLORES
 # =========================================================
 
-def colorear_fila(fila):
-    importancia = fila["Importancia"]
+def crear_tabla_html(df):
+    colores = {
+        "Alta": "#FCE4EC",
+        "Media": "#FFF4CC",
+        "Baja": "#E2F0D9"
+    }
 
-    if importancia == "Alta":
-        color = "background-color: #FCE4EC"
-    elif importancia == "Media":
-        color = "background-color: #FFF4CC"
-    else:
-        color = "background-color: #E2F0D9"
+    columnas = [
+        "Tipo",
+        "Fármacos implicados",
+        "Motivo",
+        "Importancia",
+        "Resumen",
+        "Nº alertas"
+    ]
 
-    return [color] * len(fila)
+    html_tabla = """
+    <style>
+    .tabla-alertas {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+        table-layout: fixed;
+    }
+    .tabla-alertas th {
+        background-color: #E8E8E8;
+        padding: 12px 9px;
+        border: 1px solid #cccccc;
+        text-align: left;
+        color: #222222;
+    }
+    .tabla-alertas td {
+        padding: 12px 9px;
+        border: 1px solid #cccccc;
+        vertical-align: top;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: normal;
+        line-height: 1.5;
+        color: #222222;
+    }
+    .tabla-alertas th:nth-child(1) { width: 10%; }
+    .tabla-alertas th:nth-child(2) { width: 19%; }
+    .tabla-alertas th:nth-child(3) { width: 14%; }
+    .tabla-alertas th:nth-child(4) { width: 11%; }
+    .tabla-alertas th:nth-child(5) { width: 39%; }
+    .tabla-alertas th:nth-child(6) { width: 7%; }
+    </style>
+    <table class="tabla-alertas">
+    <thead><tr>
+    """
+
+    for columna in columnas:
+        html_tabla += f"<th>{html.escape(columna)}</th>"
+
+    html_tabla += "</tr></thead><tbody>"
+
+    for _, fila in df.iterrows():
+        color = colores.get(fila["Importancia"], "#FFFFFF")
+        html_tabla += f'<tr style="background-color:{color}">'
+
+        for columna in columnas:
+            valor = html.escape(str(fila[columna]))
+            html_tabla += f"<td>{valor}</td>"
+
+        html_tabla += "</tr>"
+
+    html_tabla += "</tbody></table>"
+
+    return html_tabla
 
 
 # =========================================================
@@ -568,16 +597,14 @@ if st.button("Analizar alertas", type="primary"):
             )
 
         else:
-            resultados = []
+            resultados = [
+                analizar_alerta(bloque)
+                for bloque in bloques
+            ]
 
-            for bloque in bloques:
-                resultados.append(
-                    analizar_alerta(bloque)
-                )
-
-            df = pd.DataFrame(resultados)
-
-            st.session_state["resultado_analisis"] = df
+            st.session_state["resultado_analisis"] = pd.DataFrame(
+                resultados
+            )
 
 
 # =========================================================
@@ -609,44 +636,21 @@ if "resultado_analisis" in st.session_state:
         "de NODOFARMA ni sustituye la valoración del farmacéutico."
     )
 
-    st.dataframe(
-    df.style.apply(colorear_fila, axis=1),
-    use_container_width=True,
-    hide_index=True,
-    height=700,
-    row_height=150,
-    column_config={
-        "Tipo": st.column_config.TextColumn("Tipo", width="small"),
-        "Fármacos implicados": st.column_config.TextColumn(
-            "Fármacos implicados", width="medium"
-        ),
-        "Motivo": st.column_config.TextColumn("Motivo", width="medium"),
-        "Importancia": st.column_config.TextColumn(
-            "Importancia", width="small"
-        ),
-        "Resumen": st.column_config.TextColumn(
-            "Resumen", width="large"
-        ),
-        "Nº alertas": st.column_config.NumberColumn(
-            "Nº alertas", width="small"
-        )
-    }
-)
+    st.markdown(
+        crear_tabla_html(df),
+        unsafe_allow_html=True
     )
 
     st.write(
         f"**Total de alertas detectadas: {len(df)}**"
     )
 
-    # DESCARGA CSV
-
     salida = io.StringIO()
 
     df.to_csv(
         salida,
         index=False,
-        sep=";",
-        encoding="utf-8-sig"
+        sep=";"
     )
 
     st.download_button(
