@@ -735,7 +735,17 @@ if st.button("Analizar alertas", type="primary"):
             )
 
             st.subheader("Resultado del análisis")
+st.markdown(
+    """
+    **Leyenda de importancia:**
 
+    🩷 Rosa pastel: Importancia alta
+
+    🟨 Amarillo pastel: Importancia media
+
+    🟩 Verde pastel: Importancia baja
+    """
+)
             df = pd.DataFrame(resultados)
 
             df_estilizado = df.style.apply(
