@@ -10,23 +10,171 @@ st.set_page_config(
     layout="wide",
 )
 
+CLAVE_FARMACIAS_DEFECTO = "COFTE2026"
+ADMIN_USUARIO_DEFECTO = "CRISTINA"
 
-def obtener_usuarios_configurados() -> dict:
-    usuarios = {}
+FARMACIAS_44001_44107 = {
+    "44001": "ISABEL SAN BENITO MIR",
+    "44002": "IGNACIO RIVAS ESTABEN",
+    "44003": "DAVID GRANERO GARCÍA",
+    "44004": "ANDREA REPOLLES PIAZUELO",
+    "44005": "FCIA. CARELA QUILEZ C.B.",
+    "44006": "CARLOS ESTEVAN MARTINEZ",
+    "44007": "Fcia C.B. ESPALLARGAS-MUÑOZ",
+    "44008": "FCIA. ABRIL C.B.",
+    "44009": "ROSA Mª VICENT JUAN",
+    "44010": "CRISTINA REIG PALMÍ",
+    "44011": "RAQUEL DOMINGUEZ NAVARRO",
+    "44012": "RAQUEL MARCO ALMAZAN",
+    "44013": "MARTA LÁZARO NAVARRO",
+    "44014": "ANGEL RESA VICENTE",
+    "44015": "Mª CARMEN VALERO ARENÓS",
+    "44016": "MARTA GISBERT GARZARAN",
+    "44017": "SILVIA GARCIA LUENGO",
+    "44018": "NAHUM CALACEIT PASTOR",
+    "44019": "Mª PILAR NAVARRO RUBIO",
+    "44020": "CARMEN HERNAIZ LORCA",
+    "44021": "OLGA BERNAL TORRES",
+    "44022": "JOSE FCO. SEGARRA BOIX",
+    "44023": "RAFAEL MOLINOS SANCHO",
+    "44024": "CARMEN MARÍA PÉREZ CORES",
+    "44025": "IGNACIO GALLEGO FUENTES",
+    "44026": "TOMAS TENA MALLEN",
+    "44027": "ELENA VOICU ANDREI",
+    "44028": "CRISTINA GARZARAN RUEDA",
+    "44029": "FCIA. GINER C.B.",
+    "44030": "NIEVES GIL COLLADO",
+    "44031": "Mª ASUNCION DOSSET RODRIGUEZ",
+    "44032": "Sin asignar (32)",
+    "44033": "Sin asignar (33)",
+    "44034": "ENCARNACIÓN CARDO PRATS",
+    "44035": "ROSA Mª SORIANO MILIAN",
+    "44036": "JOSÉ LUIS MONTESINOS GUZMAN",
+    "44037": "Mª PILAR ALCALA HERNANDEZ",
+    "44038": "Sin asignar (38)",
+    "44039": "SANTIAGO BORRÁS TORTAJADA",
+    "44040": "LUCÍA FUENTES BELTRÁN",
+    "44041": "ERIKA ROJANO PEGUERO",
+    "44042": "ELENA DOMÍNGUEZ CARDONA",
+    "44043": "RAQUEL GINER SANCHO",
+    "44044": "Sin asignar (44)",
+    "44045": "AMPARO BARBERA SOLDADO",
+    "44046": "MARIA TENA LEDESMA",
+    "44047": "Mª LUISA GARCIA CALVO",
+    "44048": "IGNACIO GARGALLO PASCUAL",
+    "44049": "MARTA DOSSET CLAVERÍA",
+    "44050": "JUDITH ONTOJA RODRIGUEZ",
+    "44051": "EVA MARIA CALATAYUD GOMEZ",
+    "44052": "INMACULADA ALEPUZ TUDELA",
+    "44053": "MARÍA GUILLÉN ALVIRA",
+    "44054": "MARIANO ANTº GIMENEZ ZURIAGA",
+    "44055": "FARMACIA TORICO 13 C.B.",
+    "44056": "ANA LAFUENTE MUÑOZ",
+    "44057": "CARMEN MATEO BONO",
+    "44058": "BEATRIZ TELLO ROCA",
+    "44059": "DANIEL MARCO MARTIN",
+    "44060": "Mª TERESA TORTAJADA MARTINEZ",
+    "44061": "Mª LUISA SANCHIS GASCO",
+    "44062": "ESTHER ESCORIHUELA GALINDO",
+    "44063": "FARMACIA OPTICA VALDERROBRES C.B.",
+    "44064": "ANA IULIANA AMBRUS",
+    "44065": "BELEN GALVE MARTIN",
+    "44066": "ROSA DEL CARMEN SORLI RODA",
+    "44067": "ELISA DOBÓN PÉREZ",
+    "44068": "CAYETANO GIL HERNANDEZ",
+    "44069": "ANA ISABEL ROMERO PEREZ",
+    "44070": "FCIA. BEATRIZ PEREZ-ELENA PEREZ, S.C.",
+    "44071": "ANA ISABEL ANTON GILABERT",
+    "44072": "SILVIA GOMEZ CATALAN",
+    "44073": "CANDELA MARTÍNEZ AUCEJO",
+    "44074": "Mª ELENA BEL ROÉ",
+    "44075": "Mª JOSE VILLAFRANCA DOIZ",
+    "44076": "MANUELA VICENTE JUDEZ",
+    "44077": "CARMEN BERNUZ MARTÍNEZ",
+    "44078": "MARÍA CLAVERA TARRAGÓ",
+    "44079": "NURIA COLOMER GARCIA",
+    "44080": "ANA VERDECHO SANCHO",
+    "44081": "ANGELA FUENTES GUADALAJARA",
+    "44082": "Sin asignar (82)",
+    "44083": "JUAN SANCHEZ RECUENCO",
+    "44084": "PABLO RUBIO ALIAGA",
+    "44085": "Mª TERESA GARCÍA CUBEDO",
+    "44086": "ENCARNACION CASES CULLA",
+    "44087": "CRISTINA FERNÁNDEZ FDEZ. DE LARREA",
+    "44088": "DESAMPARADOS ESTELLES MONTESINOS",
+    "44089": "MARTA ITUERO GARCÍA",
+    "44090": "JUAN PEDRO DEL ÁGUILA MARTÍN",
+    "44091": "JUAN VICTORIA BOSCA",
+    "44092": "JOSE ANGEL EJARQUE VILLORO",
+    "44093": "Mª ISABEL BERTOMEU BARRERES",
+    "44094": "Mª PAZ PIQUER MELENDEZ",
+    "44095": "VICENTA VILA ALEIXANDRE",
+    "44096": "PABLO PEIRO LLORET",
+    "44097": "MONTSERRAT ALLOZA FERRER",
+    "44098": "Mª REYES MONSONIS PEIRATS",
+    "44099": "ENCARNACION YUSTE PLUMED",
+    "44100": "FRANCISCO ANTº. CASAMAYOR SEBASTIA",
+    "44101": "MARTA ABAD HOGELAND",
+    "44102": "Sin asignar (102)",
+    "44103": "Sin asignar (103)",
+    "44104": "Mª CARMEN ROZALEN ESCRICHE",
+    "44105": "ANTONIO HERNANDEZ TORRES",
+    "44106": "NOELI MUÑOZ GIMENEZ",
+    "44107": "Mª FRANCISCA MUÑOZ ESPILEZ",
+}
+
+
+def obtener_clave_farmacias() -> str:
+    return str(st.secrets.get("CLAVE_FARMACIAS", CLAVE_FARMACIAS_DEFECTO))
+
+
+def obtener_clave_admin() -> str:
+    if "ADMIN_PASSWORD" in st.secrets and str(st.secrets["ADMIN_PASSWORD"]).strip():
+        return str(st.secrets["ADMIN_PASSWORD"]).strip()
     if "usuarios" in st.secrets:
-        for username, datos in st.secrets["usuarios"].items():
-            usuarios[str(username).strip().lower()] = {
-                "password": str(datos.get("password", "")),
-                "rol": str(datos.get("rol", "usuario")).strip().lower(),
-                "nombre": str(datos.get("nombre", username)).strip(),
+        for u, datos in st.secrets["usuarios"].items():
+            if str(u).strip().upper() == ADMIN_USUARIO_DEFECTO and datos.get("password"):
+                return str(datos["password"])
+    if "APP_PASSWORD" in st.secrets and str(st.secrets["APP_PASSWORD"]).strip():
+        return str(st.secrets["APP_PASSWORD"]).strip()
+    return CLAVE_FARMACIAS_DEFECTO
+
+
+def validar_credenciales(usuario_raw: str, password_ingresada: str) -> dict | None:
+    usuario_limpio = usuario_raw.strip()
+    if not usuario_limpio or not password_ingresada:
+        return None
+
+    admin_user = str(st.secrets.get("ADMIN_USUARIO", ADMIN_USUARIO_DEFECTO)).strip()
+    if usuario_limpio.upper() == admin_user.upper():
+        if password_ingresada == obtener_clave_admin():
+            return {
+                "username": admin_user.upper(),
+                "nombre": str(st.secrets.get("ADMIN_NOMBRE", "CRISTINA (Administración)")).strip(),
+                "rol": "admin",
             }
-    if not usuarios and st.secrets.get("APP_PASSWORD", ""):
-        usuarios["farmacia"] = {
-            "password": str(st.secrets.get("APP_PASSWORD", "")),
-            "rol": "admin",
-            "nombre": "Farmacia",
-        }
-    return usuarios
+        return None
+
+    if usuario_limpio in FARMACIAS_44001_44107:
+        if password_ingresada == obtener_clave_farmacias():
+            nombre_fcia = FARMACIAS_44001_44107[usuario_limpio]
+            return {
+                "username": usuario_limpio,
+                "nombre": f"{usuario_limpio} · {nombre_fcia}",
+                "rol": "usuario",
+            }
+        return None
+
+    if "usuarios" in st.secrets:
+        cfg = st.secrets["usuarios"].get(usuario_limpio) or st.secrets["usuarios"].get(usuario_limpio.lower())
+        if cfg and cfg.get("password") and password_ingresada == str(cfg["password"]):
+            return {
+                "username": usuario_limpio,
+                "nombre": str(cfg.get("nombre", usuario_limpio)).strip(),
+                "rol": str(cfg.get("rol", "usuario")).strip().lower(),
+            }
+
+    return None
 
 
 def verificar_acceso():
@@ -35,23 +183,15 @@ def verificar_acceso():
 
     if st.session_state.usuario_actual is None:
         st.title("Acceso restringido - Analizador NODOFARMA")
-        usuarios_cfg = obtener_usuarios_configurados()
+        st.caption("Introduce tu código de farmacia (`44001`–`44107`) o tu usuario de administración.")
 
-        if not usuarios_cfg:
-            st.error("No hay usuarios configurados en Secrets (`[usuarios]` o `APP_PASSWORD`).")
-            st.stop()
-
-        usuario_ingresado = st.text_input("Usuario:").strip().lower()
+        usuario_ingresado = st.text_input("Usuario (código 44001–44107 o CRISTINA):")
         password_ingresada = st.text_input("Contraseña:", type="password")
 
         if st.button("Entrar"):
-            cfg = usuarios_cfg.get(usuario_ingresado)
-            if cfg and cfg["password"] and password_ingresada == cfg["password"]:
-                st.session_state.usuario_actual = {
-                    "username": usuario_ingresado,
-                    "nombre": cfg["nombre"],
-                    "rol": cfg["rol"],
-                }
+            sesion = validar_credenciales(usuario_ingresado, password_ingresada)
+            if sesion is not None:
+                st.session_state.usuario_actual = sesion
                 st.rerun()
             else:
                 st.error("Usuario o contraseña incorrectos.")
@@ -643,7 +783,7 @@ def guardar_tanda_actual(df_actual: pd.DataFrame, identificativo: str = ""):
         "df": df_copia,
     }
     st.session_state.tandas_guardadas.insert(0, nueva_tanda)
-    st.session_state.tandas_guardadas = st.session_state.tandas_guardadas[:100]
+    st.session_state.tandas_guardadas = st.session_state.tandas_guardadas[:200]
     st.session_state.tanda_activa_id = tanda_id
 
 
@@ -740,7 +880,7 @@ def limpiar_todo():
 col_t1, col_t2 = st.columns([4.2, 1.3])
 with col_t1:
     st.title("💊 Analizador de Alertas NODOFARMA")
-    rol_texto = "Administrador (ve todas las tandas)" if es_admin else "Cuenta privada"
+    rol_texto = "Administración (ve todas las tandas)" if es_admin else "Cuenta de farmacia"
     st.caption(f"Sesión iniciada como **{usuario_info['nombre']}** ({rol_texto}).")
 with col_t2:
     if st.button("Cerrar sesión", use_container_width=True):
@@ -755,7 +895,7 @@ with st.expander("💾 Tandas guardadas y cargar CSV", expanded=False):
         visibles = tandas_visibles_para_usuario()
         if es_admin and visibles:
             usuarios_disponibles = ["Todos"] + sorted({t["nombre_propietario"] for t in visibles})
-            filtro_user = st.selectbox("Filtrar por usuario:", usuarios_disponibles, key="filtro_usuario_admin")
+            filtro_user = st.selectbox("Filtrar por farmacia / usuario:", usuarios_disponibles, key="filtro_usuario_admin")
             if filtro_user != "Todos":
                 visibles = [t for t in visibles if t["nombre_propietario"] == filtro_user]
 
