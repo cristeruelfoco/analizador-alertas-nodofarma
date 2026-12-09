@@ -58,21 +58,22 @@ st.markdown("""
         word-wrap: break-word;
         color: #1f2937;
     }
-    .fila-alta {
-        background-color: #FADBD8; /* Rosa pastel */
+    .fila-importante {
+        background-color: #FADBD8; /* Rojo/rosa pastel */
     }
     .fila-media {
         background-color: #FCF3CF; /* Amarillo pastel */
     }
-    .fila-baja {
+    .fila-sin-importancia {
         background-color: #D4EFDF; /* Verde pastel */
     }
     .leyenda-container {
         display: flex;
+        flex-wrap: wrap;
         gap: 20px;
         align-items: center;
         margin-bottom: 12px;
-        padding: 8px 12px;
+        padding: 10px 14px;
         background-color: #f8f9fa;
         border-radius: 6px;
         border: 1px solid #e5e7eb;
@@ -85,21 +86,49 @@ st.markdown("""
         border-radius: 3px;
         margin-right: 6px;
         vertical-align: middle;
-        border: 1px solid #bbb;
+        border: 1px solid #9ca3af;
     }
 </style>
 """, unsafe_allow_html=True)
 
 # ==========================================
-# 3. MOTOR DE SEPARACIÓN Y EXTRACCIÓN
+# 3. MOTOR DE SEPARACIÓN Y EXTRACCIÓN REAL
 # ==========================================
 
-# Patrón que detecta el inicio exacto de cada alerta al comienzo de una línea,
-# tolerando prefijos pegados como "image", "icono", etc.
 PATRON_INICIO_ALERTA = re.compile(
-    r"(?m)^[ \t]*(?:image|img|icono|icon)?[ \t]*"
-    r"(INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)\b"
+    r"(?:^|\n)[ \t]*(?:image|img|icono|icon)?[ \t]*"
+    r"(INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)",
+    re.IGNORECASE
 )
+
+FORMAS_FARMACEUTICAS = (
+    r"COMPRIMIDOS\s+RECUBIERTOS(?:\s+CON\s+PELICULA)?|"
+    r"COMPRIMIDOS\s+BUCODISPERSABLES|"
+    r"COMPRIMIDOS\s+EFERVESCENTES|"
+    r"COMPRIMIDOS\s+MASTICABLES|"
+    r"COMPRIMIDOS\s+DISPERSABLES|"
+    r"COMPRIMIDOS\s+LIBERACION\s+PROLONGADA|"
+    r"COMPRIMIDOS|"
+    r"CAPSULAS\s+DURAS|"
+    r"CAPSULAS\s+BLANDAS|"
+    r"CAPSULAS\s+GASTRORRESISTENTES|"
+    r"CAPSULAS|"
+    r"SOBRES\s+MONODOSIS|"
+    r"SOBRES|"
+    r"SOLUCION\s+ORAL|"
+    r"SOLUCION\s+INYECTABLE|"
+    r"SUSPENSION\s+ORAL|"
+    r"GOTAS\s+ORALES|"
+    r"PARCHES\s+TRANSDERMICOS|"
+    r"INHALADOR|"
+    r"COLIRIO|"
+    r"POMADA|"
+    r"CREMA|"
+    r"GEL|"
+    r"JARABE"
+)
+
+PATRON_CORTE_FORMA = re.compile(rf"({FORMAS_FARMACEUTICAS})(?=[A-ZÁÉÍÓÚÑ0-9])")
 
 def normalizar_tipo(tipo_raw: str) -> str:
     t = tipo_raw.upper().strip()
@@ -115,18 +144,8 @@ def normalizar_tipo(tipo_raw: str) -> str:
         return "Duplicidad"
     return tipo_raw.capitalize()
 
-def limpiar_nombre_farmaco(linea: str) -> str:
-    # Limpia códigos nacionales o textos auxiliares si vienen pegados, manteniendo el nombre comercial/principio
-    texto = re.sub(r"\b\d{6}\.\d\b", "", linea)  # Quita CN tipo 654321.0
-    texto = re.sub(r"\s+", " ", texto).strip(" -•\t")
-    return texto
-
 def extraer_bloques(texto_completo: str) -> list:
-    """
-    Divide el texto pegado en bloques independientes buscando cada encabezado
-    de inicio de alerta en mayúsculas.
-    """
-    texto = texto_completo.replace("\r\n", "\n").replace("\r", "\n")
+    texto = texto_completo.replace("\r\n", "\n").replace("\r", "\n").strip()
     coincidencias = list(PATRON_INICIO_ALERTA.finditer(texto))
 
     if not coincidencias:
@@ -134,7 +153,7 @@ def extraer_bloques(texto_completo: str) -> list:
 
     bloques = []
     for i, match in enumerate(coincidencias):
-        inicio = match.start()
+        inicio = match.start(1)
         fin = coincidencias[i + 1].start() if i + 1 < len(coincidencias) else len(texto)
         bloque_texto = texto[inicio:fin].strip()
         tipo_detectado = normalizar_tipo(match.group(1))
@@ -142,60 +161,108 @@ def extraer_bloques(texto_completo: str) -> list:
 
     return bloques
 
-def generar_resumen_e_importancia(tipo: str, farmacos: str, motivo: str, cuerpo: str) -> tuple:
+def separar_elementos_pegados(cadena_encabezado: str) -> list:
+    marcada = PATRON_CORTE_FORMA.sub(r"\1|||", cadena_encabezado)
+    return [p.strip(" -•\t\n") for p in marcada.split("|||") if p.strip()]
+
+def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
     """
-    Genera una explicación breve (máx. 2 líneas) y asigna importancia orientativa
-    sin inventar recomendaciones clínicas.
+    Extrae un resumen breve a partir del propio texto de NODOFARMA
+    (especialmente de la sección IMPORTANCIA si existe) sin inventar datos.
     """
-    f_low = farmacos.lower()
+    cuerpo_limpio = re.sub(r"\s+", " ", cuerpo).strip()
+
+    # Buscar el bloque IMPORTANCIA en interacciones
+    match_imp = re.search(
+        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
+        cuerpo_limpio,
+        re.IGNORECASE
+    )
+    if match_imp and match_imp.group(1).strip():
+        texto_imp = match_imp.group(1).strip(" .:-")
+        # Tomar las primeras 1-2 frases breves
+        frases = re.split(r"(?<=[.!?])\s+", texto_imp)
+        resumen = " ".join(frases[:2]).strip()
+        if len(resumen) > 220:
+            resumen = resumen[:217].rsplit(" ", 1)[0] + "..."
+        return resumen
+
+    # Si es contraindicación, precaución o reacción adversa, tomar la primera frase útil del cuerpo
+    if cuerpo_limpio:
+        texto_sin_viñetas = re.sub(r"^-\s*", "", cuerpo_limpio)
+        frases = re.split(r"(?<=[.!?])\s+", texto_sin_viñetas)
+        resumen = frases[0].strip() if frases else texto_sin_viñetas
+        if len(resumen) > 220:
+            resumen = resumen[:217].rsplit(" ", 1)[0] + "..."
+        return resumen
+
+    return f"Alerta de tipo {tipo.lower()} relacionada con: {motivo}."
+
+def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
+    """
+    Asigna el grado orientativo: 'Importante', 'Media' o 'Sin importancia'.
+    """
     m_low = motivo.lower()
     c_low = cuerpo.lower()
 
-    # Reglas específicas orientativas basadas en combinaciones conocidas
-    if ("citalopram" in f_low or "escitalopram" in f_low) and "apixaban" in f_low.replace("á", "a"):
-        return ("Alta", "Posible aumento del riesgo de hemorragia por el uso conjunto de ISRS y anticoagulante.")
-
-    if "metamizol" in f_low and "furosemida" in f_low:
-        return ("Media", "Posible reducción del efecto diurético y antihipertensivo de la furosemida.")
-
-    if "bisoprolol" in f_low and "linagliptina" in f_low:
-        return ("Media", "Posible enmascaramiento de los síntomas de hipoglucemia (como taquicardia o temblor).")
-
-    if ("natecal" in f_low or "calcio" in m_low) and ("alendron" in f_low.replace("ó", "o") or "bisfosfonato" in m_low):
-        return ("Media", "Las sales de calcio pueden reducir la absorción del ácido alendrónico y disminuir su eficacia.")
-
-    if "metamizol" in f_low and "angina" in m_low:
-        return ("Media", "Precaución en pacientes con angina de pecho por el posible riesgo de hipotensión inducida por metamizol.")
-
-    if "metamizol" in f_low and ("cardiopatía isquémica" in m_low or "cardiopatia isquemica" in m_low):
-        return ("Media", "Precaución en cardiopatía isquémica por el posible efecto hipotensor del metamizol.")
-
-    if "alipza" in f_low and ("cirugía" in m_low or "cirugia" in m_low):
-        return ("Alta", "Contraindicación relacionada con cirugía mayor por el riesgo aumentado de miopatía o rabdomiólisis.")
-
-    if "alendron" in f_low.replace("ó", "o") and "diabetes" in m_low:
-        # Extraer pista concreta del cuerpo si existe, o explicar la precaución
-        if "esof" in c_low or "gastro" in c_low or "mucosa" in c_low:
-            return ("Media", "Precaución en pacientes diabéticos por posible mayor susceptibilidad a alteraciones gastrointestinales o esofágicas.")
-        return ("Media", "Precaución en diabetes mellitus; valorar tolerancia gastrointestinal y evolución clínica según ficha técnica.")
-
-    # Reglas generales según tipo de alerta
     if tipo == "Contraindicación":
-        return ("Alta", f"Uso contraindicado en presencia de {motivo.lower()}; requiere revisión farmacéutica prioritaria.")
-
-    if tipo == "Interacción":
-        imp = "Alta" if "grave" in c_low or "alta" in c_low else "Media"
-        return (imp, f"Posible interacción clínica ({motivo.lower()}) entre los fármacos implicados; valorar relevancia y pauta.")
-
-    if tipo == "Duplicidad":
-        return ("Media", "Comprobar si existe duplicidad terapéutica real de principios activos, dosis o pauta de administración.")
+        return "Importante"
 
     if tipo == "Reacción adversa":
-        return ("Baja", f"Alerta sobre posible aparición de {motivo.lower()} asociada al tratamiento; vigilar si se presenta en el paciente.")
+        if any(p in c_low for p in ["grave", "anafilax", "hemorrag", "rabdomiólisis", "agranulocitosis"]):
+            return "Importante"
+        return "Sin importancia"
 
-    # Precaución genérica
-    return ("Media", f"Precaución de uso en pacientes con {motivo.lower()}; valorar relación beneficio-riesgo.")
+    if tipo == "Interacción":
+        if any(p in m_low + " " + c_low for p in ["anticoagulant", "antitrombot", "hemorrag", "grave", "evitar"]):
+            return "Importante"
+        if any(p in c_low for p in ["sin significación", "poco significativo", "leve"]):
+            return "Sin importancia"
+        return "Media"
+
+    if tipo == "Duplicidad":
+        return "Media"
+
+    # Precaución
+    if any(p in m_low for p in ["cirugía", "cirugia", "embarazo", "insuficiencia renal grave", "insuficiencia hepática grave"]):
+        return "Importante"
+
+    return "Media"
 
 def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
-    """
-    Extrae fármacos, motivo,
+    partes_corte = re.split(r"Crear incidencia|Alerta Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
+    zona_superior = partes_corte[0]
+    zona_inferior = partes_corte[1] if len(partes_corte) > 1 else ""
+
+    zona_superior = re.sub(
+        r"^(?:INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)\s*",
+        "",
+        zona_superior,
+        count=1,
+        flags=re.IGNORECASE
+    ).strip()
+
+    elementos = []
+    for linea in zona_superior.split("\n"):
+        if linea.strip():
+            elementos.extend(separar_elementos_pegados(linea.strip()))
+
+    if tipo in ["Interacción", "Duplicidad"]:
+        farmacos = " + ".join(elementos) if elementos else "No especificado"
+        if tipo == "Interacción":
+            match_efecto = re.search(
+                r"\bEFECTO\b\s*(.*?)\s*\bIMPORTANCIA\b",
+                zona_inferior,
+                re.IGNORECASE | re.DOTALL
+            )
+            if match_efecto and match_efecto.group(1).strip():
+                motivo = re.sub(r"\s+", " ", match_efecto.group(1)).strip(" :-")
+            else:
+                motivo = "Interacción farmacológica"
+        else:
+            motivo = "Posible duplicidad terapéutica"
+    else:
+        if len(elementos) >= 2:
+            motivo = elementos[-1]
+            farmacos = " + ".join(elementos[:-1])
+        elif len(elementos) ==
