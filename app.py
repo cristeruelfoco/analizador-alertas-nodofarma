@@ -382,7 +382,7 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
 
 
 def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
-    columnas_visibles = [c for c in sub_df.columns if c != "Tipo de alerta"]
+    columnas_visibles = list(sub_df.columns)
     filas_html = []
     for _, row in sub_df.iterrows():
         grado_val = str(row["Grado"]).lower()
