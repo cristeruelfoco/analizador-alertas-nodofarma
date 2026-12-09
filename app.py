@@ -107,14 +107,6 @@ st.markdown(
             margin-bottom: 10px;
             color: #1f2937;
         }
-        .tarjeta-seguimiento {
-            background-color: #FEF9E7;
-            border-left: 5px solid #D4AC0D;
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-bottom: 10px;
-            color: #1f2937;
-        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -339,10 +331,10 @@ def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
     return "Media"
 
 
-def evaluar_derivacion(row: pd.Series) -> tuple[str, str, str]:
+def es_de_mucha_importancia(row: pd.Series) -> tuple[bool, str]:
     """
-    Devuelve (nivel, destino, orientacion) de forma objetiva a partir de los campos extraídos.
-    niveles: 'derivar_medico' | 'seguimiento_profesional' | 'revision_mostrador'
+    Devuelve (True, orientacion) únicamente para las alertas de máxima relevancia
+    en las que procede priorizar valoración o derivación médica.
     """
     tipo = str(row["Tipo de alerta"])
     grado = str(row["Grado"])
@@ -350,7 +342,7 @@ def evaluar_derivacion(row: pd.Series) -> tuple[str, str, str]:
     resumen = str(row["Resumen del motivo"])
     texto_ref = sin_tildes(f"{motivo} {resumen}")
 
-    urgente_clinico = any(
+    impacto_alto = any(
         k in texto_ref
         for k in [
             "hemorrag",
@@ -366,35 +358,24 @@ def evaluar_derivacion(row: pd.Series) -> tuple[str, str, str]:
             "embarazo",
             "cirug",
             "evitar",
+            "perdida de la actividad",
+            "toxicidad",
         ]
     )
 
-    if tipo == "Contraindicación" or (grado == "Importante" and urgente_clinico):
+    if tipo == "Contraindicación":
         return (
-            "derivar_medico",
-            "Derivación / consulta médica",
-            "Valoración médica antes de dispensar o continuar: consta contraindicación o riesgo clínico relevante en el texto de la alerta.",
+            True,
+            "Contraindicación registrada: consultar con el médico o revisar el contexto clínico antes de dispensar.",
         )
 
-    if grado == "Importante" or tipo == "Interacción":
+    if grado == "Importante" and impacto_alto:
         return (
-            "derivar_medico",
-            "Valoración médica o seguimiento farmacoterapéutico",
-            "Revisar contexto clínico y pauta con el paciente o consultar con el médico si hay riesgo de pérdida de eficacia o efecto adverso relevante.",
+            True,
+            "Alerta de importancia alta con impacto clínico relevante: valorar derivación o consulta médica.",
         )
 
-    if tipo == "Duplicidad" or grado == "Media":
-        return (
-            "seguimiento_profesional",
-            "Revisión farmacéutica / consulta médica programada",
-            "Comprobar en dispensación si existe duplicidad real, horario de tomas o síntomas asociados para valorar revisión con el médico.",
-        )
-
-    return (
-        "revision_mostrador",
-        "Consejo y vigilancia en mostrador",
-        "Informar al paciente en dispensación y vigilar aparición de molestias habituales.",
-    )
+    return (False, "")
 
 
 def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
@@ -538,40 +519,31 @@ if st.button("Analizar alertas", type="primary"):
                 with st.expander(titulo_exp, expanded=True):
                     st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
 
-            # Bloque de alertas más relevantes y orientación de derivación
+            # Solo las alertas principales de máxima importancia para valorar derivación
             st.markdown("---")
-            st.subheader("🩺 Alertas más relevantes y valoración de derivación")
-            st.caption(
-                "Priorización orientativa basada en el tipo, grado y resumen extraído de cada alerta; "
-                "el criterio clínico final corresponde al farmacéutico en la dispensación."
-            )
+            st.subheader("🚨 Principales (mucha importancia — valorar derivación)")
 
-            prioritarias_medico = []
-            seguimiento_prof = []
-
+            principales = []
             for _, fila in df.iterrows():
-                nivel, destino, orientacion = evaluar_derivacion(fila)
-                item = {
-                    "tipo": str(fila["Tipo de alerta"]),
-                    "farmacos": str(fila["Fármacos implicados"]),
-                    "motivo": str(fila["Motivo"]),
-                    "grado": str(fila["Grado"]),
-                    "resumen": str(fila["Resumen del motivo"]),
-                    "destino": destino,
-                    "orientacion": orientacion,
-                }
-                if nivel == "derivar_medico":
-                    prioritarias_medico.append(item)
-                elif nivel == "seguimiento_profesional":
-                    seguimiento_prof.append(item)
+                es_prioritaria, orientacion = es_de_mucha_importancia(fila)
+                if es_prioritaria:
+                    principales.append(
+                        {
+                            "tipo": str(fila["Tipo de alerta"]),
+                            "farmacos": str(fila["Fármacos implicados"]),
+                            "motivo": str(fila["Motivo"]),
+                            "grado": str(fila["Grado"]),
+                            "resumen": str(fila["Resumen del motivo"]),
+                            "orientacion": orientacion,
+                        }
+                    )
 
-            if prioritarias_medico:
-                st.markdown("**Prioritarias para valoración / derivación médica o revisión clínica**")
-                for it in prioritarias_medico:
+            if principales:
+                for it in principales:
                     st.markdown(
                         f"""
                         <div class="tarjeta-derivacion">
-                            <div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em> · <strong>{html.escape(it["destino"])}</strong></div>
+                            <div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em></div>
                             <div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>
                             <div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>
                             <div><small>{html.escape(it["orientacion"])}</small></div>
@@ -580,22 +552,7 @@ if st.button("Analizar alertas", type="primary"):
                         unsafe_allow_html=True,
                     )
             else:
-                st.info("No se han detectado alertas de derivación médica prioritaria según los criterios de esta tanda.")
-
-            if seguimiento_prof:
-                with st.expander(f"Revisión o seguimiento profesional ({len(seguimiento_prof)})", expanded=False):
-                    for it in seguimiento_prof:
-                        st.markdown(
-                            f"""
-                            <div class="tarjeta-seguimiento">
-                                <div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em> · <strong>{html.escape(it["destino"])}</strong></div>
-                                <div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>
-                                <div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>
-                                <div><small>{html.escape(it["orientacion"])}</small></div>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
+                st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
 
             csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
             st.download_button(
