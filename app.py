@@ -37,8 +37,6 @@ if "filtro_grado" not in st.session_state:
     st.session_state.filtro_grado = "Todas"
 if "texto_alerta_input" not in st.session_state:
     st.session_state.texto_alerta_input = ""
-if "mostrar_doc_medico" not in st.session_state:
-    st.session_state.mostrar_doc_medico = False
 
 st.markdown(
     """
@@ -50,7 +48,6 @@ st.markdown(
             font-size: 14px;
             margin-top: 8px;
             margin-bottom: 14px;
-            table-layout: fixed;
         }
         .tabla-nodofarma th {
             background-color: #2c3e50;
@@ -439,10 +436,10 @@ def texto_derivacion_fila(tipo: str, grado: str, motivo: str, resumen: str) -> s
         )
     )
     if es_prio:
-        return "Prioritaria: valorar derivación / consulta médica"
+        return "Sí — Valorar derivación médica"
     if str(grado) == "Importante":
-        return "Valorar consulta médica según contexto"
-    return "Seguimiento en farmacia"
+        return "Valorar consulta médica"
+    return "No prioritaria"
 
 
 def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
@@ -590,13 +587,13 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
         "Fármacos implicados": limpiar_ruido_interfaz(farmacos),
         "Motivo": motivo_formateado,
         "Grado": grado,
-        "Resumen del motivo": resumen,
         "Derivación al médico": derivacion,
+        "Resumen del motivo": resumen,
     }
 
 
 def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
-    columnas_visibles = [c for c in sub_df.columns if c != "Tipo de alerta"]
+    columnas_visibles = ["Fármacos implicados", "Motivo", "Grado", "Derivación al médico", "Resumen del motivo"]
     filas_html = []
     for _, row in sub_df.iterrows():
         grado_val = str(row["Grado"]).lower()
@@ -631,19 +628,13 @@ def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
 
 
 def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str = ""):
-    if st.button("📄 Generar documento de derivación al médico", key=f"btn_toggle_doc_{clave_sufijo}"):
-        st.session_state.mostrar_doc_medico = not st.session_state.mostrar_doc_medico
-
-    if not st.session_state.mostrar_doc_medico:
-        return
-
-    st.markdown("#### 📄 Documento para enviar al médico")
+    st.markdown("#### 📄 Documento de derivación al médico")
     opciones = {
         f"#{idx + 1} · [{fila['Tipo de alerta']}] {fila['Fármacos implicados']} — {fila['Motivo']} ({fila['Grado']})": fila
         for idx, fila in df_base.iterrows()
     }
     etiqueta_elegida = st.selectbox(
-        "Selecciona cualquiera de las alertas analizadas:",
+        "Selecciona la alerta para generar el documento:",
         list(opciones.keys()),
         key=f"sel_doc_medico_{clave_sufijo}",
     )
@@ -656,7 +647,7 @@ def renderizar_bloque_documento_medico(df_base: pd.DataFrame, clave_sufijo: str 
     )
 
     borrador_doc = st.text_area(
-        "Texto del documento (editable antes de descargar):",
+        "Documento listo para enviar al médico (editable):",
         value=redactar_documento_medico(fila_sel, obs_extra),
         height=230,
         key=f"area_doc_medico_{clave_sufijo}",
@@ -710,7 +701,6 @@ def limpiar_todo():
     st.session_state.df_alertas = None
     st.session_state.vista_activa = "alertas"
     st.session_state.filtro_grado = "Todas"
-    st.session_state.mostrar_doc_medico = False
 
 
 st.title("💊 Analizador de Alertas NODOFARMA")
