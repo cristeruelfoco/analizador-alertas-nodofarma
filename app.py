@@ -3,8 +3,6 @@ import re
 from datetime import datetime
 import pandas as pd
 mport streamlit as st
-st.title("Prueba")
-st.write("Si ves esto, Streamlit arranca bien.")
 
 st.set_page_config(
     page_title="Analizador de Alertas NODOFARMA",
