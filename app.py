@@ -610,10 +610,28 @@ if "resultado_analisis" in st.session_state:
     )
 
     st.dataframe(
-        df.style.apply(colorear_fila, axis=1),
-        use_container_width=True,
-        hide_index=True,
-        height=500
+    df.style.apply(colorear_fila, axis=1),
+    use_container_width=True,
+    hide_index=True,
+    height=700,
+    row_height=150,
+    column_config={
+        "Tipo": st.column_config.TextColumn("Tipo", width="small"),
+        "Fármacos implicados": st.column_config.TextColumn(
+            "Fármacos implicados", width="medium"
+        ),
+        "Motivo": st.column_config.TextColumn("Motivo", width="medium"),
+        "Importancia": st.column_config.TextColumn(
+            "Importancia", width="small"
+        ),
+        "Resumen": st.column_config.TextColumn(
+            "Resumen", width="large"
+        ),
+        "Nº alertas": st.column_config.NumberColumn(
+            "Nº alertas", width="small"
+        )
+    }
+)
     )
 
     st.write(
