@@ -40,6 +40,7 @@ if not st.session_state.autenticado:
 # --------------------------------------------------
 
 st.title("💊 Analizador de alertas NODOFARMA")
+
 st.write(
     "Pega el texto de las alertas de NODOFARMA para obtener "
     "una tabla organizada y facilitar su revisión farmacéutica."
@@ -68,36 +69,19 @@ def normalizar(texto):
 # --------------------------------------------------
 
 MEDICAMENTOS = {
-    "CITALOPRAM": [
-        "Citalopram"
-    ],
-    "APIXABAN": [
-        "Apixaban", "Apixabán", "Eliquis"
-    ],
-    "METAMIZOL": [
-        "Metamizol", "Nolotil"
-    ],
-    "FUROSEMIDA": [
-        "Furosemida"
-    ],
-    "BISOPROLOL": [
-        "Bisoprolol"
-    ],
-    "LINAGLIPTINA": [
-        "Linagliptina", "Trajenta"
-    ],
-    "ALENDRONATO": [
-        "Alendronato", "Ácido alendrónico"
-    ],
+    "CITALOPRAM": ["Citalopram"],
+    "APIXABAN": ["Apixaban", "Apixabán", "Eliquis"],
+    "METAMIZOL": ["Metamizol", "Nolotil"],
+    "FUROSEMIDA": ["Furosemida"],
+    "BISOPROLOL": ["Bisoprolol"],
+    "LINAGLIPTINA": ["Linagliptina", "Trajenta"],
+    "ALENDRONATO": ["Alendronato", "Ácido alendrónico"],
     "CARBONATO DE CALCIO": [
-        "Carbonato cálcico", "Carbonato de calcio"
+        "Carbonato cálcico",
+        "Carbonato de calcio"
     ],
-    "PITAVASTATINA": [
-        "Pitavastatina", "Alipza"
-    ],
-    "NITROGLICERINA": [
-        "Nitroglicerina", "Nitrofix", "Minitran"
-    ]
+    "PITAVASTATINA": ["Pitavastatina", "Alipza"],
+    "NITROGLICERINA": ["Nitroglicerina", "Nitrofix", "Minitran"]
 }
 
 
@@ -120,17 +104,17 @@ def detectar_medicamentos(texto):
 
 def extraer_bloques(texto):
     """
-    Cada alerta se separa únicamente cuando aparece un encabezado
-    explícito de NODOFARMA en una línea independiente.
-
-    No se separa por EFECTO, IMPORTANCIA, MECANISMO,
-    REFERENCIAS, estudios ni por palabras del texto explicativo.
+    Cada encabezado de NODOFARMA inicia una alerta nueva.
+    Reconoce encabezados precedidos por imágenes Markdown.
+    Conserva el encabezado dentro del bloque para identificar
+    correctamente el tipo de alerta.
     """
 
     texto = texto.replace("\r\n", "\n").replace("\r", "\n")
 
     patron = re.compile(
         r"(?im)^[ \t]*"
+        r"(?:\[image\]\(https?://[^)\n]+\)[ \t]*)?"
         r"(INTERACCION|REACCION\s+ADVERSA|"
         r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD)"
         r"[ \t]*$"
@@ -145,7 +129,7 @@ def extraer_bloques(texto):
     bloques = []
 
     for i, coincidencia in enumerate(coincidencias):
-        inicio = coincidencia.end()
+        inicio = coincidencia.start()
 
         if i + 1 < len(coincidencias):
             final = coincidencias[i + 1].start()
@@ -157,8 +141,6 @@ def extraer_bloques(texto):
         if bloque:
             bloques.append(bloque)
 
-    # Si solo hay un encabezado, todo el contenido pertenece
-    # a esa misma alerta, incluidos estudios y bibliografía.
     return bloques
 
 
@@ -217,6 +199,7 @@ def detectar_motivo(texto, tipo):
     if tipo == "Contraindicación":
         if "CIRUGIA" in t:
             return "Cirugía"
+
         return "Contraindicación indicada por NODOFARMA"
 
     if tipo == "Precaución":
@@ -240,6 +223,7 @@ def detectar_motivo(texto, tipo):
     if tipo == "Reacción adversa":
         if "DOLOR" in t:
             return "Dolor"
+
         return "Reacción adversa indicada por NODOFARMA"
 
     return "No identificado"
@@ -250,8 +234,6 @@ def detectar_motivo(texto, tipo):
 # --------------------------------------------------
 
 def extraer_importancia(texto):
-    t = normalizar(texto)
-
     coincidencia = re.search(
         r"IMPORTANCIA\s*[:\-]?\s*(.*?)(?="
         r"\n\s*(?:MECANISMO|REFERENCIAS|BIBLIOGRAFIA)\b"
@@ -326,10 +308,7 @@ def extraer_resumen(texto, tipo, motivo):
 
         if (
             "DIURETICO" in t
-            and (
-                "AINE" in t
-                or "METAMIZOL" in t
-            )
+            and ("AINE" in t or "METAMIZOL" in t)
         ):
             return (
                 "La asociación puede reducir el efecto diurético y "
@@ -346,8 +325,7 @@ def extraer_resumen(texto, tipo, motivo):
 
         if importancia:
             frases = re.split(r"(?<=[.!?])\s+", importancia)
-            resumen = " ".join(frases[:2]).strip()
-            return resumen[:450]
+            return " ".join(frases[:2]).strip()[:450]
 
         return (
             "NODOFARMA señala una posible interacción entre los "
@@ -438,6 +416,7 @@ texto_usuario = st.text_area(
     placeholder="Pega aquí una o varias alertas..."
 )
 
+
 # --------------------------------------------------
 # BOTÓN DE ANÁLISIS
 # --------------------------------------------------
@@ -450,10 +429,10 @@ if st.button("Analizar alertas", type="primary"):
     else:
         bloques = extraer_bloques(texto_usuario)
 
-        resultados = []
-
-        for bloque in bloques:
-            resultados.append(analizar_alerta(bloque))
+        resultados = [
+            analizar_alerta(bloque)
+            for bloque in bloques
+        ]
 
         if resultados:
             st.success(
@@ -496,9 +475,7 @@ if st.button("Analizar alertas", type="primary"):
                 }
             )
 
-            # --------------------------------------
             # DESCARGA CSV
-            # --------------------------------------
 
             salida = io.StringIO()
 
@@ -527,6 +504,7 @@ if st.button("Analizar alertas", type="primary"):
 
         else:
             st.warning("No se han podido identificar alertas.")
+
 
 # --------------------------------------------------
 # AVISO FINAL
