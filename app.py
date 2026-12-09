@@ -920,4 +920,12 @@ if df is not None and not df.empty:
                 titulo_exp = f"{tipo_grupo} ({total_grupo})"
                 with st.expander(titulo_exp, expanded=True):
                     st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
-                    renderizar_descarga_por
+                    renderizar_descarga_por_alerta(sub_df, clave_sufijo=tipo_grupo)
+
+        csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
+        st.download_button(
+            label="📥 Descargar tabla en CSV",
+            data=csv_data,
+            file_name="alertas_nodofarma.csv",
+            mime="text/csv",
+        )
