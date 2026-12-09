@@ -150,83 +150,47 @@ def limpiar_texto(texto):
 # =========================================================
 
 
+
 def detectar_medicamentos(texto):
-    # Buscar primero en la cabecera comercial.
-    cabecera = texto.split("Crear incidencia")[0]
+    # Limpiar formato y normalizar el texto copiado.
+    texto_limpio = limpiar_texto(texto)
+    texto_normalizado = normalizar(texto_limpio)
 
-    # Buscar también en el apartado de principios activos
-    # situado después de "Alerta Revisada".
-    if "Alerta Revisada" in texto:
-        cuerpo = texto.split("Alerta Revisada", 1)[1]
+    # Localizar la cabecera comercial.
+    posicion_crear = re.search(
+        r"Crear\s+incidencia",
+        texto_limpio,
+        flags=re.IGNORECASE
+    )
 
-        # Limitar la búsqueda a la zona anterior a la descripción
-        # extensa de la interacción.
+    if posicion_crear:
+        cabecera = texto_limpio[:posicion_crear.start()]
+    else:
+        cabecera = texto_limpio
+
+    # Localizar el apartado de principios activos.
+    coincidencia_revision = re.search(
+        r"Alerta\s+Revisada",
+        texto_limpio,
+        flags=re.IGNORECASE
+    )
+
+    if coincidencia_revision:
+        cuerpo = texto_limpio[coincidencia_revision.end():]
+
+        # Evitar utilizar la explicación extensa de la interacción.
         cuerpo = re.split(
-            r"\bEFECTO\b|\bIMPORTANCIA\b",
+            r"\b(?:EFECTO|IMPORTANCIA)\b",
             cuerpo,
             maxsplit=1,
             flags=re.IGNORECASE
         )[0]
 
-        texto_busqueda = cabecera + " " + cuerpo
+        zona_principios = cuerpo
     else:
-        texto_busqueda = cabecera
+        zona_principios = ""
 
-    texto_normalizado = normalizar(texto_busqueda)
-    cabecera_normalizada = normalizar(cabecera)
-
-    encontrados = []
-
-    for principio, alias_lista in MEDICAMENTOS.items():
-        coincidencias_cabecera = []
-        coincidencias_genericas = []
-
-        for alias in alias_lista:
-            alias_normalizado = normalizar(alias)
-
-            patron = (
-                r"(?<![a-z0-9])"
-                + re.escape(alias_normalizado)
-                + r"(?![a-z0-9])"
-            )
-
-            if re.search(patron, cabecera_normalizada):
-                coincidencias_cabecera.append(alias)
-
-            elif re.search(patron, texto_normalizado):
-                coincidencias_genericas.append(alias)
-
-        coincidencias = coincidencias_cabecera or coincidencias_genericas
-
-        if coincidencias:
-            alias_elegido = max(coincidencias, key=len)
-            alias_normalizado = normalizar(alias_elegido)
-
-            if principio == "Citalopram" and "combix" in alias_normalizado:
-                nombre = "Citalopram Combix"
-            elif principio == "Apixaban" and "eliquis" in alias_normalizado:
-                nombre = "Eliquis (apixabán)"
-            elif principio == "Metamizol" and "alter" in alias_normalizado:
-                nombre = "Metamizol Alter"
-            elif principio == "Carbonato cálcico":
-                nombre = "Natecal D Flas" if "flas" in alias_normalizado else "Natecal D"
-            elif principio == "Ácido alendrónico":
-                nombre = "Ácido alendrónico Almus" if "almus" in alias_normalizado else "Ácido alendrónico"
-            elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
-                nombre = "Alipza (pitavastatina)"
-            elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
-                nombre = "Trajenta (linagliptina)"
-            elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
-                nombre = "Nitrofix"
-            elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
-                nombre = "Minitran"
-            else:
-                nombre = principio
-
-            encontrados.append(nombre)
-
-    return list(dict.fromkeys(encontrados))
-
+    texto_prioritario = normalizar(cabecera + " " + zona_principios)
 
     encontrados = []
 
@@ -242,52 +206,75 @@ def detectar_medicamentos(texto):
                 + r"(?![a-z0-9])"
             )
 
-            if re.search(patron, texto_normalizado):
+            if re.search(patron, texto_prioritario):
                 coincidencias.append(alias)
 
-        if coincidencias:
-            alias_elegido = max(coincidencias, key=len)
-            alias_normalizado = normalizar(alias_elegido)
+        # Si no aparece en la cabecera ni en principios activos,
+        # buscar en el resto del texto como último recurso.
+        if not coincidencias:
+            for alias in alias_lista:
+                alias_normalizado = normalizar(alias)
 
-            if principio == "Citalopram" and "combix" in alias_normalizado:
-                nombre = "Citalopram Combix"
-
-            elif principio == "Apixaban" and "eliquis" in alias_normalizado:
-                nombre = "Eliquis (apixabán)"
-
-            elif principio == "Metamizol" and "alter" in alias_normalizado:
-                nombre = "Metamizol Alter"
-
-            elif principio == "Carbonato cálcico":
-                nombre = (
-                    "Natecal D Flas"
-                    if "flas" in alias_normalizado
-                    else "Natecal D"
+                patron = (
+                    r"(?<![a-z0-9])"
+                    + re.escape(alias_normalizado)
+                    + r"(?![a-z0-9])"
                 )
 
-            elif principio == "Ácido alendrónico":
-                nombre = (
-                    "Ácido alendrónico Almus"
-                    if "almus" in alias_normalizado
-                    else "Ácido alendrónico"
-                )
+                if re.search(patron, texto_normalizado):
+                    coincidencias.append(alias)
 
-            elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
-                nombre = "Alipza (pitavastatina)"
+        if not coincidencias:
+            continue
 
-            elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
-                nombre = "Trajenta (linagliptina)"
+        alias_elegido = max(coincidencias, key=len)
+        alias_normalizado = normalizar(alias_elegido)
 
-            elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
-                nombre = "Nitrofix"
+        if principio == "Citalopram" and "combix" in alias_normalizado:
+            nombre = "Citalopram Combix"
 
-            elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
-                nombre = "Minitran"
+        elif principio == "Apixaban" and "eliquis" in alias_normalizado:
+            nombre = "Eliquis (apixabán)"
 
-            else:
-                nombre = principio
+        elif principio == "Metamizol" and "alter" in alias_normalizado:
+            nombre = "Metamizol Alter"
 
-            encontrados.append(nombre)
+        elif principio == "Furosemida" and "aurovitas" in alias_normalizado:
+            nombre = "Furosemida Aurovitas"
+
+        elif principio == "Bisoprolol" and "aurovitas" in alias_normalizado:
+            nombre = "Bisoprolol Aurovitas"
+
+        elif principio == "Carbonato cálcico":
+            nombre = (
+                "Natecal D Flas"
+                if "flas" in alias_normalizado
+                else "Natecal D"
+            )
+
+        elif principio == "Ácido alendrónico":
+            nombre = (
+                "Ácido alendrónico Almus"
+                if "almus" in alias_normalizado
+                else "Ácido alendrónico"
+            )
+
+        elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
+            nombre = "Alipza (pitavastatina)"
+
+        elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
+            nombre = "Trajenta (linagliptina)"
+
+        elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
+            nombre = "Nitrofix"
+
+        elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
+            nombre = "Minitran"
+
+        else:
+            nombre = principio
+
+        encontrados.append(nombre)
 
     return list(dict.fromkeys(encontrados))
 
