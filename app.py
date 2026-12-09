@@ -589,7 +589,7 @@ if st.button("Analizar alertas", type="primary"):
                 use_container_width=True,
                 hide_index=True,
                 height=600,
-                row_height=140,
+                row_height=500,
                 column_config={
                     "Tipo": st.column_config.TextColumn(
                         "Tipo",
