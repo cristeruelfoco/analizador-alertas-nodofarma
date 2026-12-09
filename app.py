@@ -388,7 +388,7 @@ def extraer_advertencia_precaucion(texto, motivo):
             )
 
             if descripcion:
-                return descripcion[:900]
+                return descripcion
 
     return resumen_texto_original(texto)
 
@@ -402,7 +402,7 @@ def resumen_texto_original(texto):
     contenido = extraer_texto_alerta(texto)
     contenido = re.sub(r"\s+", " ", contenido).strip()
 
-    return contenido[:900]
+    return contenido
 
 
 # ==================================================
