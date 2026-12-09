@@ -37,8 +37,8 @@ st.markdown(
             border-collapse: collapse;
             font-family: sans-serif;
             font-size: 14px;
-            margin-top: 10px;
-            margin-bottom: 20px;
+            margin-top: 8px;
+            margin-bottom: 14px;
             table-layout: fixed;
         }
         .tabla-nodofarma th {
@@ -139,8 +139,8 @@ FORMAS_FARMACEUTICAS = (
 
 PATRON_CORTE_FORMA = re.compile(rf"({FORMAS_FARMACEUTICAS})(?=[A-ZÁÉÍÓÚÑ0-9])")
 
-# Patrón fijo alternante: azul y morado suave
 PATRON_COLORES_MULTI = ["#D6EAF8", "#E8DAEF"]
+ORDEN_TIPOS = ["Interacción", "Contraindicación", "Precaución", "Reacción adversa", "Duplicidad"]
 
 
 def formatear_farmacos_html(cadena_farmacos: str) -> str:
@@ -148,11 +148,9 @@ def formatear_farmacos_html(cadena_farmacos: str) -> str:
     if not partes:
         return html.escape(cadena_farmacos)
 
-    # Si hay un solo fármaco, mostrar sin color
     if len(partes) == 1:
         return html.escape(partes[0])
 
-    # Si hay varios fármacos, alternar azul y morado de forma fija
     badges = []
     for idx, farmaco in enumerate(partes):
         color = PATRON_COLORES_MULTI[idx % len(PATRON_COLORES_MULTI)]
@@ -383,8 +381,43 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
     }
 
 
+def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
+    columnas_visibles = [c for c in sub_df.columns if c != "Tipo de alerta"]
+    filas_html = []
+    for _, row in sub_df.iterrows():
+        grado_val = str(row["Grado"]).lower()
+        if "importante" in grado_val and "sin" not in grado_val:
+            clase_fila = "fila-importante"
+        elif "sin importancia" in grado_val:
+            clase_fila = "fila-sin-importancia"
+        else:
+            clase_fila = "fila-media"
+
+        celdas = []
+        for col in columnas_visibles:
+            valor = str(row[col])
+            if col == "Fármacos implicados":
+                celdas.append(f"<td>{formatear_farmacos_html(valor)}</td>")
+            else:
+                celdas.append(f"<td>{html.escape(valor)}</td>")
+
+        filas_html.append(f'<tr class="{clase_fila}">{"".join(celdas)}</tr>')
+
+    cabeceras_html = "".join(f"<th>{html.escape(col)}</th>" for col in columnas_visibles)
+    return f"""
+    <table class="tabla-nodofarma">
+        <thead>
+            <tr>{cabeceras_html}</tr>
+        </thead>
+        <tbody>
+            {"".join(filas_html)}
+        </tbody>
+    </table>
+    """
+
+
 st.title("💊 Analizador de Alertas NODOFARMA")
-st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para generar una tabla de revisión farmacéutica.")
+st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para revisarlas agrupadas por tipo.")
 
 texto_usuario = st.text_area(
     "Pega aquí el texto de las alertas:",
@@ -421,38 +454,15 @@ if st.button("Analizar alertas", type="primary"):
                 unsafe_allow_html=True,
             )
 
-            filas_html = []
-            for _, row in df.iterrows():
-                grado_val = str(row["Grado"]).lower()
-                if "importante" in grado_val and "sin" not in grado_val:
-                    clase_fila = "fila-importante"
-                elif "sin importancia" in grado_val:
-                    clase_fila = "fila-sin-importancia"
-                else:
-                    clase_fila = "fila-media"
+            tipos_presentes = [t for t in ORDEN_TIPOS if (df["Tipo de alerta"] == t).any()]
+            otros_tipos = [t for t in df["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
 
-                celdas = []
-                for col in df.columns:
-                    valor = str(row[col])
-                    if col == "Fármacos implicados":
-                        celdas.append(f"<td>{formatear_farmacos_html(valor)}</td>")
-                    else:
-                        celdas.append(f"<td>{html.escape(valor)}</td>")
-
-                filas_html.append(f'<tr class="{clase_fila}">{"".join(celdas)}</tr>')
-
-            cabeceras_html = "".join(f"<th>{html.escape(col)}</th>" for col in df.columns)
-            tabla_completa = f"""
-            <table class="tabla-nodofarma">
-                <thead>
-                    <tr>{cabeceras_html}</tr>
-                </thead>
-                <tbody>
-                    {"".join(filas_html)}
-                </tbody>
-            </table>
-            """
-            st.markdown(tabla_completa, unsafe_allow_html=True)
+            for tipo_grupo in tipos_presentes + otros_tipos:
+                sub_df = df[df["Tipo de alerta"] == tipo_grupo]
+                total_grupo = int(sub_df["Nº alertas"].sum())
+                titulo_exp = f"{tipo_grupo} ({total_grupo})"
+                with st.expander(titulo_exp, expanded=True):
+                    st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
 
             csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
             st.download_button(
