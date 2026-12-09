@@ -3,6 +3,7 @@ import streamlit as st
 import re
 import csv
 import io
+import unicodedata
 
 st.set_page_config(
     page_title="Analizador de alertas NODOFARMA",
@@ -10,135 +11,164 @@ st.set_page_config(
     layout="wide"
 )
 
-# -----------------------------
-# ACCESO CON CONTRASEÑA
-# -----------------------------
-
+# ACCESO
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
 
 if not st.session_state.autenticado:
     st.title("💊 Analizador de alertas NODOFARMA")
-    password = st.text_input(
-        "Introduce la contraseña de acceso:",
-        type="password"
-    )
-
-    if st.button("Entrar", type="primary"):
-        try:
-            if password == st.secrets["APP_PASSWORD"]:
-                st.session_state.autenticado = True
-                st.rerun()
-            else:
-                st.error("Contraseña incorrecta.")
-        except Exception:
-            st.error("No se ha configurado correctamente la contraseña.")
-
+    password = st.text_input("Introduce la contraseña:", type="password")
+    if st.button("Entrar"):
+        if password == st.secrets["APP_PASSWORD"]:
+            st.session_state.autenticado = True
+            st.rerun()
+        else:
+            st.error("Contraseña incorrecta.")
     st.stop()
 
 
-# -----------------------------
-# FUNCIONES DE ANÁLISIS
-# -----------------------------
+# NORMALIZACIÓN
+def normalizar(texto):
+    texto = unicodedata.normalize("NFD", texto)
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return texto.upper()
 
-TIPOS = {
-    "INTERACCIÓN": "Interacción",
-    "INTERACCION": "Interacción",
-    "REACCIÓN ADVERSA": "Reacción adversa",
-    "REACCION ADVERSA": "Reacción adversa",
-    "CONTRAINDICACIÓN": "Contraindicación",
-    "CONTRAINDICACION": "Contraindicación",
-    "PRECAUCIÓN": "Precaución",
-    "PRECAUCION": "Precaución",
-    "DUPLICIDAD": "Duplicidad"
+
+# PRINCIPIOS ACTIVOS Y MARCAS CONOCIDAS
+MEDICAMENTOS = {
+    "CITALOPRAM": ["Citalopram"],
+    "APIXABAN": ["Apixabán", "Eliquis"],
+    "METAMIZOL": ["Metamizol", "Nolotil"],
+    "FUROSEMIDA": ["Furosemida"],
+    "BISOPROLOL": ["Bisoprolol"],
+    "LINAGLIPTINA": ["Linagliptina", "Trajenta"],
+    "ALENDRONATO": ["Alendronato"],
+    "CARBONATO DE CALCIO": ["Carbonato cálcico"],
+    "PITAVASTATINA": ["Pitavastatina", "Alipza"],
+    "NITROGLICERINA": ["Nitroglicerina", "Nitrofix", "Minitran"]
 }
 
-MEDICAMENTOS = [
-    "citalopram", "apixaban", "apixabán",
-    "metamizol", "furosemida", "bisoprolol",
-    "linagliptina", "carbonato cálcico",
-    "carbonato de calcio", "alendronato",
-    "pitavastatina"
-]
 
-MOTIVOS_CONOCIDOS = [
-    "ANGINA DE PECHO",
-    "CARDIOPATIA ISQUEMICA",
-    "CARDIOPATÍA ISQUÉMICA",
-    "DIABETES",
-    "DOLOR",
-    "CIRUGIA",
-    "CIRUGÍA"
-]
+def detectar_medicamentos(texto):
+    texto_norm = normalizar(texto)
+    encontrados = []
+
+    for principio, nombres in MEDICAMENTOS.items():
+        if normalizar(principio) in texto_norm or any(
+            normalizar(nombre) in texto_norm for nombre in nombres
+        ):
+            encontrados.append(principio.capitalize())
+
+    return " + ".join(encontrados) if encontrados else "Revisar texto original"
 
 
-def limpiar(texto):
-    texto = texto.replace("\r", "\n")
-    texto = re.sub(r"[ \t]+", " ", texto)
-    texto = re.sub(r"\n{3,}", "\n\n", texto)
-    return texto.strip()
+def extraer_bloques(texto):
+    patron = (
+        r"(?=(?:INTERACCION|REACCION ADVERSA|"
+        r"CONTRAINDICACION|PRECAUCION|DUPLICIDAD))"
+    )
+    return [
+        b.strip()
+        for b in re.split(patron, texto, flags=re.IGNORECASE)
+        if b.strip()
+    ]
 
 
 def detectar_tipo(bloque):
-    inicio = bloque[:100].upper()
-
-    for clave, valor in TIPOS.items():
-        if inicio.startswith(clave):
+    t = normalizar(bloque[:100])
+    for clave, valor in [
+        ("INTERACCION", "Interacción"),
+        ("REACCION ADVERSA", "Reacción adversa"),
+        ("CONTRAINDICACION", "Contraindicación"),
+        ("PRECAUCION", "Precaución"),
+        ("DUPLICIDAD", "Duplicidad")
+    ]:
+        if t.startswith(clave):
             return valor
-
     return "No identificado"
 
 
-def detectar_medicamentos(bloque):
-    encontrados = []
-
-    for medicamento in MEDICAMENTOS:
-        if re.search(
-            r"\b" + re.escape(medicamento) + r"\b",
-            bloque,
-            re.IGNORECASE
-        ):
-            nombre = medicamento.capitalize()
-            if nombre not in encontrados:
-                encontrados.append(nombre)
-
-    if encontrados:
-        return ", ".join(encontrados)
-
-    return "Revisar texto original"
-
-
 def detectar_motivo(bloque, tipo):
-    # En interacciones, el motivo suele aparecer en la línea EFECTO.
+    # Interacciones
     if tipo == "Interacción":
-        efecto = re.search(
-            r"EFECTO\s+([^\n]+)",
-            bloque,
-            re.IGNORECASE
-        )
+        efecto = re.search(r"EFECTO\s+([^\n]+)", bloque, re.IGNORECASE)
         if efecto:
             return efecto.group(1).strip()
 
-    # Buscar motivos conocidos en el texto.
-    for motivo in MOTIVOS_CONOCIDOS:
-        if re.search(re.escape(motivo), bloque, re.IGNORECASE):
+    # Duplicidades
+    if tipo == "Duplicidad":
+        riesgo = re.search(
+            r"(RIESGO DE [^\n:]+(?::[^\n]+)?)",
+            bloque,
+            re.IGNORECASE
+        )
+        if riesgo:
+            return riesgo.group(1).strip()
+
+    # Motivos expresamente indicados en las alertas
+    motivos = [
+        "ANGINA DE PECHO",
+        "CARDIOPATIA ISQUEMICA",
+        "DIABETES",
+        "DOLOR",
+        "CIRUGIA"
+    ]
+
+    texto_norm = normalizar(bloque)
+    for motivo in motivos:
+        if motivo in texto_norm:
             return motivo.capitalize()
 
-    return "Motivo no identificado automáticamente"
+    return "Revisar motivo en alerta original"
 
 
-def extraer_resumen(bloque, tipo, motivo):
-    # En interacciones, priorizar el apartado IMPORTANCIA.
-    importancia = re.search(
-        r"IMPORTANCIA\s*(.*?)(?=MECANISMO|REFERENCIAS|BIBLIOGRAFÍA|$)",
+def extraer_importancia(bloque):
+    resultado = re.search(
+        r"IMPORTANCIA\s*(.*?)(?=MECANISMO|REFERENCIAS|BIBLIOGRAFIA|$)",
         bloque,
         re.IGNORECASE | re.DOTALL
     )
 
-    if importancia and importancia.group(1).strip():
-        resumen = importancia.group(1).strip()
+    if resultado and resultado.group(1).strip():
+        return re.sub(r"\s+", " ", resultado.group(1)).strip()[:700]
+
+    return "No se indica un apartado de importancia específico."
+
+
+def clasificar_importancia(tipo, motivo, texto):
+    """
+    Clasificación orientativa del programa.
+    No representa una escala oficial de NODOFARMA.
+    """
+    t = normalizar(texto)
+
+    if tipo == "Contraindicación":
+        return "Alta (orientativa)"
+
+    if tipo == "Duplicidad" and "SOBREDOSIS" in t:
+        return "Alta (orientativa)"
+
+    if tipo == "Interacción":
+        return "Media (orientativa)"
+
+    if tipo == "Precaución":
+        return "Media (orientativa)"
+
+    if tipo == "Reacción adversa":
+        return "Media (orientativa)"
+
+    if tipo == "Duplicidad":
+        return "Media (orientativa)"
+
+    return "No clasificada"
+
+
+def extraer_resumen(bloque, tipo):
+    importancia = extraer_importancia(bloque)
+
+    if importancia != "No se indica un apartado de importancia específico.":
+        resumen = importancia
     else:
-        # En el resto de alertas, conservar un fragmento del texto explicativo.
         partes = re.split(
             r"Alerta Revisada|Crear incidencia",
             bloque,
@@ -150,40 +180,17 @@ def extraer_resumen(bloque, tipo, motivo):
 
     if tipo == "Reacción adversa":
         resumen = (
-            "La información de referencia describe posibles reacciones "
-            "adversas. No significa que se hayan producido en el paciente. "
-            + resumen
+            "Información de referencia sobre posibles reacciones adversas. "
+            "No confirma que se hayan producido en el paciente. " + resumen
         )
 
-    if not resumen:
-        return "No se ha podido extraer un resumen. Revisar alerta original."
-
-    if len(resumen) > 650:
-        resumen = resumen[:650].rsplit(" ", 1)[0] + "..."
-
-    return resumen
+    return resumen[:700] if resumen else "Revisar alerta original."
 
 
 def analizar_alertas(texto):
-    texto = limpiar(texto)
-
-    # Detectar el comienzo de cada alerta, incluso si aparece pegado al medicamento.
-    patron = (
-        r"(?=(?:INTERACCIÓN|INTERACCION|"
-        r"REACCIÓN ADVERSA|REACCION ADVERSA|"
-        r"CONTRAINDICACIÓN|CONTRAINDICACION|"
-        r"PRECAUCIÓN|PRECAUCION|DUPLICIDAD))"
-    )
-
-    bloques = [
-        b.strip()
-        for b in re.split(patron, texto, flags=re.IGNORECASE)
-        if b.strip()
-    ]
-
     resultados = []
 
-    for bloque in bloques:
+    for bloque in extraer_bloques(texto):
         tipo = detectar_tipo(bloque)
 
         if tipo == "No identificado":
@@ -191,47 +198,44 @@ def analizar_alertas(texto):
 
         motivo = detectar_motivo(bloque, tipo)
         medicamentos = detectar_medicamentos(bloque)
-        resumen = extraer_resumen(bloque, tipo, motivo)
+        importancia = clasificar_importancia(tipo, motivo, bloque)
+        resumen = extraer_resumen(bloque, tipo)
 
         resultados.append({
             "Tipo": tipo,
-            "Motivo común": motivo,
-            "Medicamentos": medicamentos,
-            "Resumen": resumen,
+            "Fármacos implicados": medicamentos,
+            "Motivo de la alerta": motivo,
+            "Importancia": importancia,
+            "Resumen de NODOFARMA": resumen,
             "Nº alertas": 1
         })
 
     return resultados
 
 
-# -----------------------------
 # INTERFAZ
-# -----------------------------
-
 st.title("💊 Analizador de alertas NODOFARMA")
 st.subheader("Colegio Oficial de Farmacéuticos de Teruel")
 
 st.write(
-    "Pega el texto de las alertas de NODOFARMA. "
-    "Puedes introducir varias alertas juntas."
+    "Pega las alertas copiadas de NODOFARMA. "
+    "Puedes introducir varias a la vez."
 )
 
 texto = st.text_area(
     "Texto de las alertas",
     height=300,
-    placeholder="Pega aquí el texto copiado de NODOFARMA..."
+    placeholder="Pega aquí las alertas..."
 )
 
 if st.button("Analizar alertas", type="primary"):
     if not texto.strip():
-        st.warning("Primero debes pegar el texto de las alertas.")
+        st.warning("Pega primero las alertas.")
     else:
         resultados = analizar_alertas(texto)
 
         if resultados:
-            st.success(
-                f"Se han detectado {len(resultados)} posibles alertas."
-            )
+            st.success(f"Se han detectado {len(resultados)} alertas.")
 
             st.dataframe(
                 resultados,
@@ -249,22 +253,17 @@ if st.button("Analizar alertas", type="primary"):
             escritor.writerows(resultados)
 
             st.download_button(
-                "Descargar resultados en CSV",
+                "Descargar resultados CSV",
                 data=salida.getvalue().encode("utf-8-sig"),
                 file_name="analisis_alertas.csv",
                 mime="text/csv"
             )
 
-            with st.expander("Ver texto original"):
-                st.text(texto)
-
-            st.info(
-                "Primera versión: la clasificación es automática y "
-                "puede requerir revisión. No realiza valoraciones clínicas "
-                "ni confirma que una reacción adversa haya ocurrido."
+            st.warning(
+                "La importancia alta, media o baja es orientativa, "
+                "no oficial. Requiere revisión del farmacéutico."
             )
         else:
             st.warning(
-                "No se han reconocido alertas. Comprueba que has copiado "
-                "el texto completo de NODOFARMA."
+                "No se han reconocido alertas. Revisa el texto pegado."
             )
