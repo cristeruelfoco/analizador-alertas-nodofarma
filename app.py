@@ -58,37 +58,37 @@ if not st.session_state.autenticado:
 
 MEDICAMENTOS = {
     "Citalopram": [
-        "citalopram",
-        "citalopram combix"
+        "citalopram combix",
+        "citalopram"
     ],
     "Apixaban": [
-        "apixaban",
-        "eliquis"
+        "eliquis",
+        "apixaban"
     ],
     "Metamizol": [
+        "metamizol alter",
         "metamizol",
-        "nolotil",
-        "metamizol alter"
+        "nolotil"
     ],
     "Furosemida": [
+        "furosemida aurovitas",
         "furosemida",
-        "seguril",
-        "furosemida aurovitas"
+        "seguril"
     ],
     "Bisoprolol": [
-        "bisoprolol",
-        "bisoprolol aurovitas"
+        "bisoprolol aurovitas",
+        "bisoprolol"
     ],
     "Linagliptina": [
-        "linagliptina",
-        "trajenta"
+        "trajenta",
+        "linagliptina"
     ],
     "Ácido alendrónico": [
+        "acido alendronico semanal almus",
+        "alendronico semanal almus",
         "acido alendronico",
         "alendronico acido",
-        "alendronato",
-        "acido alendronico semanal almus",
-        "alendronico semanal almus"
+        "alendronato"
     ],
     "Carbonato cálcico": [
         "natecal d flas",
@@ -98,13 +98,13 @@ MEDICAMENTOS = {
         "carbonato de calcio"
     ],
     "Pitavastatina": [
-        "pitavastatina",
-        "alipza"
+        "alipza",
+        "pitavastatina"
     ],
     "Nitroglicerina": [
-        "nitroglicerina",
         "nitrofix",
-        "minitran"
+        "minitran",
+        "nitroglicerina"
     ],
     "Ibuprofeno": ["ibuprofeno"],
     "Naproxeno": ["naproxeno"],
@@ -136,7 +136,6 @@ def normalizar(texto):
         if unicodedata.category(c) != "Mn"
     )
 
-    # Unificar espacios, tabulaciones y saltos de línea.
     texto = re.sub(r"\s+", " ", texto)
 
     return texto.strip()
@@ -147,7 +146,6 @@ def limpiar_texto(texto):
     texto = re.sub(r"\[.*?\]\(.*?\)", " ", texto)
     texto = re.sub(r"\*\*", "", texto)
     texto = re.sub(r"\\-", "-", texto)
-    texto = re.sub(r"\s+", " ", texto)
 
     return texto.strip()
 
@@ -169,114 +167,54 @@ def buscar_alias(texto, alias):
     return bool(re.search(patron, texto_normalizado))
 
 
+def nombre_visible(principio, alias):
+
+    alias = normalizar(alias)
+
+    nombres = {
+        ("Citalopram", "citalopram combix"): "Citalopram Combix",
+        ("Apixaban", "eliquis"): "Eliquis (apixabán)",
+        ("Metamizol", "metamizol alter"): "Metamizol Alter",
+        ("Furosemida", "furosemida aurovitas"): "Furosemida Aurovitas",
+        ("Bisoprolol", "bisoprolol aurovitas"): "Bisoprolol Aurovitas",
+        ("Linagliptina", "trajenta"): "Trajenta (linagliptina)",
+        ("Carbonato cálcico", "natecal d flas"): "Natecal D Flas",
+        ("Carbonato cálcico", "natecal d"): "Natecal D",
+        ("Ácido alendrónico", "acido alendronico semanal almus"): "Ácido alendrónico Almus",
+        ("Ácido alendrónico", "alendronico semanal almus"): "Ácido alendrónico Almus",
+        ("Pitavastatina", "alipza"): "Alipza (pitavastatina)",
+        ("Nitroglicerina", "nitrofix"): "Nitrofix",
+        ("Nitroglicerina", "minitran"): "Minitran"
+    }
+
+    return nombres.get((principio, alias), principio)
+
+
 def detectar_medicamentos(texto):
 
     texto_limpio = limpiar_texto(texto)
+    texto_normalizado = normalizar(texto_limpio)
 
-    # Zona de nombres comerciales: antes de Crear incidencia.
-    coincidencia_crear = re.search(
-        r"Crear\s+incidencia",
-        texto_limpio,
-        flags=re.IGNORECASE
-    )
-
-    if coincidencia_crear:
-        cabecera = texto_limpio[:coincidencia_crear.start()]
-    else:
-        cabecera = texto_limpio
-
-    # Zona de principios activos: después de Alerta Revisada.
-    coincidencia_revision = re.search(
-        r"Alerta\s+Revisada",
-        texto_limpio,
-        flags=re.IGNORECASE
-    )
-
-    principios = ""
-
-    if coincidencia_revision:
-        principios = texto_limpio[coincidencia_revision.end():]
-
-        # El apartado de principios activos suele aparecer antes
-        # de EFECTO o IMPORTANCIA.
-        principios = re.split(
-            r"\b(?:EFECTO|IMPORTANCIA)\b",
-            principios,
-            maxsplit=1,
-            flags=re.IGNORECASE
-        )[0]
-
-    # Buscar primero en cabecera y principios activos.
-    texto_prioritario = cabecera + " " + principios
-
-    # Si no se encuentra nada, ampliar la búsqueda al bloque completo.
     encontrados = []
 
     for principio, alias_lista in MEDICAMENTOS.items():
 
-        coincidencias_prioritarias = [
-            alias for alias in alias_lista
-            if buscar_alias(texto_prioritario, alias)
-        ]
+        coincidencias = []
 
-        if coincidencias_prioritarias:
-            coincidencias = coincidencias_prioritarias
-        else:
-            coincidencias = [
-                alias for alias in alias_lista
-                if buscar_alias(texto_limpio, alias)
-            ]
+        for alias in alias_lista:
+            if buscar_alias(texto_normalizado, alias):
+                coincidencias.append(alias)
 
         if not coincidencias:
             continue
 
+        # Elegir el alias más largo para priorizar la marca comercial.
         alias_elegido = max(coincidencias, key=len)
-        alias_normalizado = normalizar(alias_elegido)
 
-        # Mostrar nombres comerciales cuando se reconocen.
-        if principio == "Citalopram" and "combix" in alias_normalizado:
-            nombre = "Citalopram Combix"
-
-        elif principio == "Apixaban" and "eliquis" in alias_normalizado:
-            nombre = "Eliquis (apixabán)"
-
-        elif principio == "Metamizol" and "alter" in alias_normalizado:
-            nombre = "Metamizol Alter"
-
-        elif principio == "Furosemida" and "aurovitas" in alias_normalizado:
-            nombre = "Furosemida Aurovitas"
-
-        elif principio == "Bisoprolol" and "aurovitas" in alias_normalizado:
-            nombre = "Bisoprolol Aurovitas"
-
-        elif principio == "Carbonato cálcico":
-            nombre = (
-                "Natecal D Flas"
-                if "flas" in alias_normalizado
-                else "Natecal D"
-            )
-
-        elif principio == "Ácido alendrónico":
-            nombre = (
-                "Ácido alendrónico Almus"
-                if "almus" in alias_normalizado
-                else "Ácido alendrónico"
-            )
-
-        elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
-            nombre = "Alipza (pitavastatina)"
-
-        elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
-            nombre = "Trajenta (linagliptina)"
-
-        elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
-            nombre = "Nitrofix"
-
-        elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
-            nombre = "Minitran"
-
-        else:
-            nombre = principio
+        nombre = nombre_visible(
+            principio,
+            alias_elegido
+        )
 
         encontrados.append(nombre)
 
@@ -297,6 +235,7 @@ TIPOS_ALERTA = [
 
 
 def detectar_tipo(texto):
+
     texto_normalizado = normalizar(texto)
 
     for tipo in TIPOS_ALERTA:
@@ -314,42 +253,46 @@ def extraer_bloques(texto):
 
     texto = texto.replace("\r\n", "\n").replace("\r", "\n")
 
+    # Solo separar cuando el tipo de alerta aparece como
+    # encabezado independiente en una línea.
     patron = (
-        r"(?=(?:\[image\]\(.*?\))?\s*"
+        r"(?im)^[ \t]*"
         r"(?:CONTRAINDICACI[ÓO]N|INTERACCI[ÓO]N|"
-        r"PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD))"
+        r"PRECAUCI[ÓO]N|REACCI[ÓO]N[ \t]+ADVERSA|DUPLICIDAD)"
+        r"[ \t]*$"
     )
 
-    partes = re.split(
-        patron,
-        texto,
-        flags=re.IGNORECASE
-    )
+    coincidencias = list(re.finditer(patron, texto))
+
+    if not coincidencias:
+        if re.search(
+            r"Crear\s+incidencia",
+            texto,
+            flags=re.IGNORECASE
+        ):
+            return [texto.strip()]
+
+        return []
 
     bloques = []
 
-    for parte in partes:
-        parte = parte.strip()
+    for i, coincidencia in enumerate(coincidencias):
 
-        if not parte:
-            continue
+        inicio = coincidencia.start()
 
-        if (
-            detectar_tipo(parte) != "Otra"
-            and re.search(
-                r"Crear\s+incidencia",
-                parte,
-                flags=re.IGNORECASE
-            )
+        if i + 1 < len(coincidencias):
+            final = coincidencias[i + 1].start()
+        else:
+            final = len(texto)
+
+        bloque = texto[inicio:final].strip()
+
+        if re.search(
+            r"Crear\s+incidencia",
+            bloque,
+            flags=re.IGNORECASE
         ):
-            bloques.append(parte)
-
-    if not bloques and re.search(
-        r"Crear\s+incidencia",
-        texto,
-        flags=re.IGNORECASE
-    ):
-        bloques = [texto]
+            bloques.append(bloque)
 
     return bloques
 
