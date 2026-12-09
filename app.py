@@ -130,10 +130,16 @@ MEDICAMENTOS = {
 def normalizar(texto):
     texto = str(texto).lower()
     texto = unicodedata.normalize("NFD", texto)
-    return "".join(
+
+    texto = "".join(
         c for c in texto
         if unicodedata.category(c) != "Mn"
     )
+
+    # Unificar espacios, tabulaciones y saltos de línea.
+    texto = re.sub(r"\s+", " ", texto)
+
+    return texto.strip()
 
 
 def limpiar_texto(texto):
@@ -142,6 +148,7 @@ def limpiar_texto(texto):
     texto = re.sub(r"\*\*", "", texto)
     texto = re.sub(r"\\-", "-", texto)
     texto = re.sub(r"\s+", " ", texto)
+
     return texto.strip()
 
 
@@ -149,80 +156,76 @@ def limpiar_texto(texto):
 # DETECCIÓN DE MEDICAMENTOS
 # =========================================================
 
+def buscar_alias(texto, alias):
+    texto_normalizado = normalizar(texto)
+    alias_normalizado = normalizar(alias)
+
+    patron = (
+        r"(?<![a-z0-9])"
+        + re.escape(alias_normalizado)
+        + r"(?![a-z0-9])"
+    )
+
+    return bool(re.search(patron, texto_normalizado))
 
 
 def detectar_medicamentos(texto):
-    # Limpiar formato y normalizar el texto copiado.
-    texto_limpio = limpiar_texto(texto)
-    texto_normalizado = normalizar(texto_limpio)
 
-    # Localizar la cabecera comercial.
-    posicion_crear = re.search(
+    texto_limpio = limpiar_texto(texto)
+
+    # Zona de nombres comerciales: antes de Crear incidencia.
+    coincidencia_crear = re.search(
         r"Crear\s+incidencia",
         texto_limpio,
         flags=re.IGNORECASE
     )
 
-    if posicion_crear:
-        cabecera = texto_limpio[:posicion_crear.start()]
+    if coincidencia_crear:
+        cabecera = texto_limpio[:coincidencia_crear.start()]
     else:
         cabecera = texto_limpio
 
-    # Localizar el apartado de principios activos.
+    # Zona de principios activos: después de Alerta Revisada.
     coincidencia_revision = re.search(
         r"Alerta\s+Revisada",
         texto_limpio,
         flags=re.IGNORECASE
     )
 
-    if coincidencia_revision:
-        cuerpo = texto_limpio[coincidencia_revision.end():]
+    principios = ""
 
-        # Evitar utilizar la explicación extensa de la interacción.
-        cuerpo = re.split(
+    if coincidencia_revision:
+        principios = texto_limpio[coincidencia_revision.end():]
+
+        # El apartado de principios activos suele aparecer antes
+        # de EFECTO o IMPORTANCIA.
+        principios = re.split(
             r"\b(?:EFECTO|IMPORTANCIA)\b",
-            cuerpo,
+            principios,
             maxsplit=1,
             flags=re.IGNORECASE
         )[0]
 
-        zona_principios = cuerpo
-    else:
-        zona_principios = ""
+    # Buscar primero en cabecera y principios activos.
+    texto_prioritario = cabecera + " " + principios
 
-    texto_prioritario = normalizar(cabecera + " " + zona_principios)
-
+    # Si no se encuentra nada, ampliar la búsqueda al bloque completo.
     encontrados = []
 
     for principio, alias_lista in MEDICAMENTOS.items():
-        coincidencias = []
 
-        for alias in alias_lista:
-            alias_normalizado = normalizar(alias)
+        coincidencias_prioritarias = [
+            alias for alias in alias_lista
+            if buscar_alias(texto_prioritario, alias)
+        ]
 
-            patron = (
-                r"(?<![a-z0-9])"
-                + re.escape(alias_normalizado)
-                + r"(?![a-z0-9])"
-            )
-
-            if re.search(patron, texto_prioritario):
-                coincidencias.append(alias)
-
-        # Si no aparece en la cabecera ni en principios activos,
-        # buscar en el resto del texto como último recurso.
-        if not coincidencias:
-            for alias in alias_lista:
-                alias_normalizado = normalizar(alias)
-
-                patron = (
-                    r"(?<![a-z0-9])"
-                    + re.escape(alias_normalizado)
-                    + r"(?![a-z0-9])"
-                )
-
-                if re.search(patron, texto_normalizado):
-                    coincidencias.append(alias)
+        if coincidencias_prioritarias:
+            coincidencias = coincidencias_prioritarias
+        else:
+            coincidencias = [
+                alias for alias in alias_lista
+                if buscar_alias(texto_limpio, alias)
+            ]
 
         if not coincidencias:
             continue
@@ -230,6 +233,7 @@ def detectar_medicamentos(texto):
         alias_elegido = max(coincidencias, key=len)
         alias_normalizado = normalizar(alias_elegido)
 
+        # Mostrar nombres comerciales cuando se reconocen.
         if principio == "Citalopram" and "combix" in alias_normalizado:
             nombre = "Citalopram Combix"
 
@@ -307,7 +311,8 @@ def detectar_tipo(texto):
 # =========================================================
 
 def extraer_bloques(texto):
-    texto = texto.replace("\r", "\n")
+
+    texto = texto.replace("\r\n", "\n").replace("\r", "\n")
 
     patron = (
         r"(?=(?:\[image\]\(.*?\))?\s*"
@@ -315,7 +320,12 @@ def extraer_bloques(texto):
         r"PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD))"
     )
 
-    partes = re.split(patron, texto, flags=re.IGNORECASE)
+    partes = re.split(
+        patron,
+        texto,
+        flags=re.IGNORECASE
+    )
+
     bloques = []
 
     for parte in partes:
@@ -324,12 +334,21 @@ def extraer_bloques(texto):
         if not parte:
             continue
 
-        tipo = detectar_tipo(parte)
-
-        if tipo != "Otra" and "Crear incidencia" in parte:
+        if (
+            detectar_tipo(parte) != "Otra"
+            and re.search(
+                r"Crear\s+incidencia",
+                parte,
+                flags=re.IGNORECASE
+            )
+        ):
             bloques.append(parte)
 
-    if not bloques and "Crear incidencia" in texto:
+    if not bloques and re.search(
+        r"Crear\s+incidencia",
+        texto,
+        flags=re.IGNORECASE
+    ):
         bloques = [texto]
 
     return bloques
@@ -360,10 +379,20 @@ MOTIVOS = [
 
 
 def detectar_motivo(bloque):
-    # En las interacciones, extraer solo el mecanismo
-    # situado entre EFECTO e IMPORTANCIA.
+
     if detectar_tipo(bloque) == "Interacción":
-        cuerpo = bloque.split("Alerta Revisada")[-1]
+
+        coincidencia_revision = re.search(
+            r"Alerta\s+Revisada",
+            bloque,
+            flags=re.IGNORECASE
+        )
+
+        cuerpo = (
+            bloque[coincidencia_revision.end():]
+            if coincidencia_revision
+            else bloque
+        )
 
         match = re.search(
             r"\bEFECTO\s+(.*?)\s+\bIMPORTANCIA\b",
@@ -372,28 +401,21 @@ def detectar_motivo(bloque):
         )
 
         if match:
-            motivo = re.sub(r"\s+", " ", match.group(1)).strip()
-            motivo = motivo.strip(" .,:;-")
-            return motivo.capitalize()
+            motivo = re.sub(
+                r"\s+",
+                " ",
+                match.group(1)
+            ).strip()
 
-        # Alternativa para alertas cuyo mecanismo no comienza por EFECTO.
-        match = re.search(
-            r"\b(AUMENTO|DISMINUCIÓN|DISMINUCION)\s+(.*?)"
-            r"\s+\bIMPORTANCIA\b",
-            cuerpo,
-            flags=re.IGNORECASE | re.DOTALL
-        )
+            return motivo.strip(" .,:;-").capitalize()
 
-        if match:
-            motivo = (
-                match.group(1) + " " + match.group(2)
-            )
-            motivo = re.sub(r"\s+", " ", motivo).strip()
-            return motivo.capitalize()
+    cabecera = re.split(
+        r"Crear\s+incidencia",
+        bloque,
+        maxsplit=1,
+        flags=re.IGNORECASE
+    )[0]
 
-    # Para el resto de alertas, conservar la detección
-    # de motivos que ya funcionaba.
-    cabecera = bloque.split("Crear incidencia")[0]
     cabecera_normalizada = normalizar(cabecera)
     coincidencias = []
 
@@ -426,6 +448,7 @@ def detectar_motivo(bloque):
 # =========================================================
 
 def extraer_resumen(bloque, tipo, medicamentos, motivo):
+
     texto = normalizar(bloque)
     meds = normalizar(" ".join(medicamentos))
     motivo_normalizado = normalizar(motivo)
@@ -560,12 +583,14 @@ def extraer_resumen(bloque, tipo, medicamentos, motivo):
 # =========================================================
 
 def clasificar_importancia(tipo, bloque):
+
     texto = normalizar(bloque)
 
     if tipo == "Contraindicación":
         return "Alta"
 
     if tipo == "Duplicidad":
+
         if any(
             palabra in texto
             for palabra in [
@@ -594,6 +619,7 @@ def clasificar_importancia(tipo, bloque):
 # =========================================================
 
 def analizar_alerta(bloque):
+
     tipo = detectar_tipo(bloque)
     medicamentos = detectar_medicamentos(bloque)
     motivo = detectar_motivo(bloque)
@@ -622,6 +648,7 @@ def analizar_alerta(bloque):
 # =========================================================
 
 def crear_tabla_html(df):
+
     colores = {
         "Alta": "#FCE4EC",
         "Media": "#FFF4CC",
@@ -679,8 +706,15 @@ def crear_tabla_html(df):
     html_tabla += "</tr></thead><tbody>"
 
     for _, fila in df.iterrows():
-        color = colores.get(fila["Importancia"], "#FFFFFF")
-        html_tabla += f'<tr style="background-color:{color}">'
+
+        color = colores.get(
+            fila["Importancia"],
+            "#FFFFFF"
+        )
+
+        html_tabla += (
+            f'<tr style="background-color:{color}">'
+        )
 
         for columna in columnas:
             valor = html.escape(str(fila[columna]))
@@ -711,6 +745,7 @@ if st.button("Analizar alertas", type="primary"):
         st.warning("Primero debes pegar alguna alerta.")
 
     else:
+
         bloques = extraer_bloques(texto_alertas)
 
         if not bloques:
@@ -720,6 +755,7 @@ if st.button("Analizar alertas", type="primary"):
             )
 
         else:
+
             resultados = [
                 analizar_alerta(bloque)
                 for bloque in bloques
