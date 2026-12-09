@@ -33,6 +33,10 @@ if "df_alertas" not in st.session_state:
     st.session_state.df_alertas = None
 if "vista_activa" not in st.session_state:
     st.session_state.vista_activa = "alertas"
+if "filtro_grado" not in st.session_state:
+    st.session_state.filtro_grado = "Todas"
+if "texto_alerta_input" not in st.session_state:
+    st.session_state.texto_alerta_input = ""
 
 st.markdown(
     """
@@ -121,7 +125,7 @@ st.markdown(
             color: #1f2937;
         }
 
-        /* Colores de los 3 botones de acción */
+        /* Colores de los botones de acción principales */
         div[data-testid="stHorizontalBlock"] > div:nth-child(1) button {
             background-color: #C0392B !important;
             color: #FFFFFF !important;
@@ -488,6 +492,22 @@ def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
     )
 
 
+def construir_nota_rapida(df_base: pd.DataFrame, solo_principales: bool = False) -> str:
+    lineas = []
+    for _, fila in df_base.iterrows():
+        if solo_principales:
+            es_prio, _ = es_de_mucha_importancia(fila)
+            if not es_prio:
+                continue
+        lineas.append(
+            f"- [{fila['Tipo de alerta']} | {fila['Grado']}] {fila['Fármacos implicados']} "
+            f"({fila['Motivo']}): {fila['Resumen del motivo']}"
+        )
+    if not lineas:
+        return "No hay alertas de máxima importancia seleccionadas en esta tanda."
+    return "\n".join(lineas)
+
+
 def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
     partes_corte = re.split(r"Crear\s+incidencia|Alerta\s+Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
     zona_superior = partes_corte[0]
@@ -601,22 +621,32 @@ def asegurar_datos_analizados(texto_raw: str) -> bool:
     return True
 
 
+def limpiar_todo():
+    st.session_state.texto_alerta_input = ""
+    st.session_state.df_alertas = None
+    st.session_state.vista_activa = "alertas"
+    st.session_state.filtro_grado = "Todas"
+
+
 st.title("💊 Analizador de Alertas NODOFARMA")
 st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para revisarlas agrupadas por tipo.")
 
 texto_usuario = st.text_area(
     "Pega aquí el texto de las alertas:",
     height=220,
+    key="texto_alerta_input",
     placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
 )
 
-col_btn1, col_btn2, col_btn3, _ = st.columns([1.4, 1.4, 1.5, 1.7])
+col_btn1, col_btn2, col_btn3, col_btn4, _ = st.columns([1.3, 1.3, 1.5, 1.0, 0.9])
 with col_btn1:
     pulsado_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
 with col_btn2:
     pulsado_prm_rnm = st.button("PRM y RNM", use_container_width=True)
 with col_btn3:
     pulsado_derivacion = st.button("Derivación (principales)", use_container_width=True)
+with col_btn4:
+    st.button("Limpiar", on_click=limpiar_todo, use_container_width=True)
 
 if pulsado_analizar:
     if not texto_usuario.strip():
@@ -746,11 +776,34 @@ if df is not None and not df.empty:
                     """,
                     unsafe_allow_html=True,
                 )
+            with st.expander("Nota rápida para derivación / consulta", expanded=False):
+                st.code(construir_nota_rapida(df, solo_principales=True), language=None)
         else:
             st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
 
     else:
+        total_imp = int((df["Grado"] == "Importante").sum())
+        total_med = int((df["Grado"] == "Media").sum())
+        total_sin = int((df["Grado"] == "Sin importancia").sum())
+
         st.success(f"Alertas generadas: **{len(df)}**")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total alertas", len(df))
+        m2.metric("Importante", total_imp)
+        m3.metric("Media", total_med)
+        m4.metric("Sin importancia", total_sin)
+
+        st.selectbox(
+            "Filtrar por grado:",
+            ["Todas", "Importante", "Media", "Sin importancia"],
+            key="filtro_grado",
+        )
+
+        df_filtrado = (
+            df if st.session_state.filtro_grado == "Todas"
+            else df[df["Grado"] == st.session_state.filtro_grado]
+        )
 
         st.markdown(
             """
@@ -764,15 +817,21 @@ if df is not None and not df.empty:
             unsafe_allow_html=True,
         )
 
-        tipos_presentes = [t for t in ORDEN_TIPOS if (df["Tipo de alerta"] == t).any()]
-        otros_tipos = [t for t in df["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
+        if df_filtrado.empty:
+            st.info(f"No hay alertas con grado '{st.session_state.filtro_grado}' en esta tanda.")
+        else:
+            tipos_presentes = [t for t in ORDEN_TIPOS if (df_filtrado["Tipo de alerta"] == t).any()]
+            otros_tipos = [t for t in df_filtrado["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
 
-        for tipo_grupo in tipos_presentes + otros_tipos:
-            sub_df = df[df["Tipo de alerta"] == tipo_grupo]
-            total_grupo = int(sub_df["Nº alertas"].sum())
-            titulo_exp = f"{tipo_grupo} ({total_grupo})"
-            with st.expander(titulo_exp, expanded=True):
-                st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
+            for tipo_grupo in tipos_presentes + otros_tipos:
+                sub_df = df_filtrado[df_filtrado["Tipo de alerta"] == tipo_grupo]
+                total_grupo = int(sub_df["Nº alertas"].sum())
+                titulo_exp = f"{tipo_grupo} ({total_grupo})"
+                with st.expander(titulo_exp, expanded=True):
+                    st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
+
+        with st.expander("Nota rápida para consulta o seguimiento", expanded=False):
+            st.code(construir_nota_rapida(df_filtrado, solo_principales=False), language=None)
 
         csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
         st.download_button(
