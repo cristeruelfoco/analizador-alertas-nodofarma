@@ -36,7 +36,7 @@ def normalizar(texto):
     ).upper()
 
 
-# PRINCIPIOS ACTIVOS Y MARCAS
+# MEDICAMENTOS CONOCIDOS
 MEDICAMENTOS = {
     "CITALOPRAM": ["Citalopram"],
     "APIXABAN": ["Apixaban", "Apixabán", "Eliquis"],
@@ -46,8 +46,7 @@ MEDICAMENTOS = {
     "LINAGLIPTINA": ["Linagliptina", "Trajenta"],
     "ALENDRONATO": ["Alendronato"],
     "CARBONATO DE CALCIO": [
-        "Carbonato cálcico",
-        "Carbonato de calcio"
+        "Carbonato cálcico", "Carbonato de calcio"
     ],
     "PITAVASTATINA": ["Pitavastatina", "Alipza"],
     "NITROGLICERINA": ["Nitroglicerina", "Nitrofix", "Minitran"]
@@ -64,10 +63,7 @@ def detectar_medicamentos(texto):
         if any(normalizar(nombre) in texto_norm for nombre in variantes):
             encontrados.append(principio.capitalize())
 
-    if encontrados:
-        return " + ".join(encontrados)
-
-    return "No identificado: revisar medicamento"
+    return " + ".join(encontrados) if encontrados else "Revisar texto original"
 
 
 def extraer_bloques(texto):
@@ -146,12 +142,10 @@ def extraer_importancia(bloque):
 
     if resultado and resultado.group(1).strip():
         return re.sub(
-            r"\s+",
-            " ",
-            resultado.group(1)
+            r"\s+", " ", resultado.group(1)
         ).strip()
 
-    return "NODOFARMA no aporta un apartado de importancia identificable."
+    return "No indicada en un apartado identificable."
 
 
 def clasificar_importancia(tipo, bloque):
@@ -175,7 +169,7 @@ def clasificar_importancia(tipo, bloque):
 def extraer_resumen(bloque, tipo):
     importancia = extraer_importancia(bloque)
 
-    if importancia != "NODOFARMA no aporta un apartado de importancia identificable.":
+    if importancia != "No indicada en un apartado identificable.":
         resumen = importancia
     else:
         partes = re.split(
@@ -189,7 +183,7 @@ def extraer_resumen(bloque, tipo):
 
     if tipo == "Reacción adversa":
         resumen = (
-            "Información de referencia sobre posibles reacciones adversas. "
+            "Información sobre posibles reacciones adversas. "
             "No confirma que se hayan producido en el paciente. "
             + resumen
         )
@@ -214,9 +208,9 @@ def analizar_alertas(texto):
         resultados.append({
             "Tipo": tipo,
             "Fármacos implicados": medicamentos,
-            "Motivo de la alerta": motivo,
+            "Motivo": motivo,
             "Importancia": importancia,
-            "Resumen de NODOFARMA": resumen,
+            "Resumen": resumen,
             "Nº alertas": 1
         })
 
@@ -229,7 +223,7 @@ st.subheader("Colegio Oficial de Farmacéuticos de Teruel")
 
 st.write(
     "Pega las alertas copiadas de NODOFARMA. "
-    "Puedes introducir varias a la vez."
+    "Puedes introducir varias alertas a la vez."
 )
 
 texto = st.text_area(
@@ -245,22 +239,37 @@ if st.button("Analizar alertas", type="primary"):
         resultados = analizar_alertas(texto)
 
         if resultados:
-            st.success(
-                f"Se han detectado {len(resultados)} alertas."
+            st.success(f"Se han detectado {len(resultados)} alertas.")
+
+            # TABLA CON TEXTO AJUSTADO
+            st.dataframe(
+                resultados,
+                use_container_width=True,
+                hide_index=True,
+                height=600,
+                row_height=120,
+                column_config={
+                    "Tipo": st.column_config.TextColumn(
+                        width="small"
+                    ),
+                    "Fármacos implicados": st.column_config.TextColumn(
+                        width="medium"
+                    ),
+                    "Motivo": st.column_config.TextColumn(
+                        width="medium"
+                    ),
+                    "Importancia": st.column_config.TextColumn(
+                        width="small"
+                    ),
+                    "Resumen": st.column_config.TextColumn(
+                        width="large"
+                    ),
+                    "Nº alertas": st.column_config.NumberColumn(
+                        width="small"
+                    )
+                }
             )
 
-            # MOSTRAR CADA ALERTA COMPLETA
-            for i, resultado in enumerate(resultados, 1):
-                with st.expander(
-                    f"Alerta {i}: {resultado['Tipo']} - "
-                    f"{resultado['Fármacos implicados']}",
-                    expanded=True
-                ):
-                    for campo, valor in resultado.items():
-                        st.markdown(f"**{campo}:**")
-                        st.write(valor)
-
-            # DESCARGAR RESULTADOS
             salida = io.StringIO()
             escritor = csv.DictWriter(
                 salida,
@@ -278,12 +287,10 @@ if st.button("Analizar alertas", type="primary"):
             )
 
             st.warning(
-                "La importancia es orientativa, no oficial. "
-                "Debe revisarla el farmacéutico."
+                "La importancia es orientativa y debe ser revisada "
+                "por el farmacéutico."
             )
 
         else:
-            st.warning(
-                "No se han reconocido alertas. "
-                "Revisa el texto pegado."
-            )
+            st.warning("No se han reconocido alertas.")
+
