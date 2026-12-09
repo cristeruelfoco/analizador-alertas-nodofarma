@@ -99,6 +99,22 @@ st.markdown(
             border: 1px solid rgba(0, 0, 0, 0.14);
             color: #111827;
         }
+        .tarjeta-derivacion {
+            background-color: #FFF5F5;
+            border-left: 5px solid #C0392B;
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            color: #1f2937;
+        }
+        .tarjeta-seguimiento {
+            background-color: #FEF9E7;
+            border-left: 5px solid #D4AC0D;
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            color: #1f2937;
+        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -258,216 +274,4 @@ def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
     cuerpo_limpio = limpiar_ruido_interfaz(cuerpo)
 
     bloques_imp = re.findall(
-        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
-        cuerpo_limpio,
-        re.IGNORECASE,
-    )
-    if bloques_imp:
-        elegido = bloques_imp[-1].strip(" .:-") if len(bloques_imp) > 1 else bloques_imp[0].strip(" .:-")
-        if len(bloques_imp) == 1:
-            oraciones = re.split(r"(?<=[.!?])\s+", elegido)
-            elegido = oraciones[0].strip(" .:-")
-        if elegido:
-            return elegido + ("." if not elegido.endswith(".") else "")
-
-    secciones_raw = [s.strip(" .:-") for s in re.split(r"\s+-\s+", " " + cuerpo_limpio) if s.strip()]
-    secciones = [re.sub(r"\[([^\]]+)\]", r"\1", s) for s in secciones_raw]
-
-    if motivo and len(motivo) > 2:
-        m_norm = sin_tildes(motivo)
-        palabras_clave = [
-            re.sub(r"[^a-z]", "", sin_tildes(p))
-            for p in motivo.split()
-            if len(re.sub(r"[^a-z]", "", sin_tildes(p))) >= 4
-        ]
-        claves_busqueda = list(palabras_clave)
-        if "angina" in m_norm:
-            claves_busqueda.extend(["hipotension", "isquem"])
-
-        for clave in claves_busqueda:
-            for sec in secciones:
-                if clave and clave in sin_tildes(sec):
-                    return sintetizar_con_motivo(sec, motivo)
-
-    if secciones:
-        return sintetizar_con_motivo(secciones[0], motivo)
-
-    return f"Alerta de {tipo.lower()} por {motivo.lower()}."
-
-
-def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
-    m_low = sin_tildes(motivo)
-    c_low = sin_tildes(cuerpo)
-
-    if tipo == "Contraindicación":
-        return "Importante"
-
-    if tipo == "Reacción adversa":
-        if any(p in c_low for p in ["grave", "anafilax", "hemorrag", "rabdomiolisis", "agranulocitosis"]):
-            return "Importante"
-        return "Sin importancia"
-
-    if tipo == "Interacción":
-        if any(p in m_low + " " + c_low for p in ["anticoagulant", "antitrombot", "hemorrag", "grave", "evitar"]):
-            return "Importante"
-        if any(p in c_low for p in ["sin significacion", "poco significativo", "leve"]):
-            return "Sin importancia"
-        return "Media"
-
-    if tipo == "Duplicidad":
-        return "Media"
-
-    if any(p in m_low for p in ["cirugia", "embarazo", "insuficiencia renal grave", "insuficiencia hepatica grave"]):
-        return "Importante"
-
-    return "Media"
-
-
-def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
-    partes_corte = re.split(r"Crear\s+incidencia|Alerta\s+Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
-    zona_superior = partes_corte[0]
-    zona_inferior = partes_corte[1] if len(partes_corte) > 1 else ""
-
-    zona_superior = re.sub(
-        r"^(?:INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)\s*",
-        "",
-        zona_superior,
-        count=1,
-        flags=re.IGNORECASE,
-    ).strip()
-
-    elementos = []
-    for linea in zona_superior.split("\n"):
-        if linea.strip():
-            elementos.extend(separar_elementos_pegados(linea.strip()))
-
-    if tipo in ["Interacción", "Duplicidad"]:
-        farmacos = " + ".join(elementos) if elementos else "No especificado"
-        if tipo == "Interacción":
-            match_efecto = re.search(
-                r"\bEFECTO\b\s*(.*?)\s*\bIMPORTANCIA\b",
-                zona_inferior,
-                re.IGNORECASE | re.DOTALL,
-            )
-            if match_efecto and match_efecto.group(1).strip():
-                motivo = limpiar_ruido_interfaz(match_efecto.group(1)).strip(" :-")
-            else:
-                motivo = "Interacción farmacológica"
-        else:
-            motivo = "Posible duplicidad terapéutica"
-    else:
-        if len(elementos) >= 2:
-            motivo = elementos[-1]
-            farmacos = " + ".join(elementos[:-1])
-        elif len(elementos) == 1:
-            farmacos = elementos[0]
-            motivo = "Revisar detalle de la alerta"
-        else:
-            farmacos = "No especificado"
-            motivo = "No especificado"
-
-    motivo_limpio = limpiar_ruido_interfaz(motivo)
-    motivo_formateado = motivo_limpio.capitalize() if motivo_limpio.isupper() else motivo_limpio
-    grado = determinar_grado_alerta(tipo, motivo_formateado, zona_inferior)
-    resumen = extraer_resumen_del_texto(tipo, motivo_formateado, zona_inferior)
-
-    return {
-        "Tipo de alerta": tipo,
-        "Fármacos implicados": limpiar_ruido_interfaz(farmacos),
-        "Motivo": motivo_formateado,
-        "Grado": grado,
-        "Resumen del motivo": resumen,
-        "Nº alertas": 1,
-    }
-
-
-def renderizar_tabla_grupo(sub_df: pd.DataFrame) -> str:
-    columnas_visibles = list(sub_df.columns)
-    filas_html = []
-    for _, row in sub_df.iterrows():
-        grado_val = str(row["Grado"]).lower()
-        if "importante" in grado_val and "sin" not in grado_val:
-            clase_fila = "fila-importante"
-        elif "sin importancia" in grado_val:
-            clase_fila = "fila-sin-importancia"
-        else:
-            clase_fila = "fila-media"
-
-        celdas = []
-        for col in columnas_visibles:
-            valor = str(row[col])
-            if col == "Fármacos implicados":
-                celdas.append(f"<td>{formatear_farmacos_html(valor)}</td>")
-            else:
-                celdas.append(f"<td>{html.escape(valor)}</td>")
-
-        filas_html.append(f'<tr class="{clase_fila}">{"".join(celdas)}</tr>')
-
-    cabeceras_html = "".join(f"<th>{html.escape(col)}</th>" for col in columnas_visibles)
-    return f"""
-    <table class="tabla-nodofarma">
-        <thead>
-            <tr>{cabeceras_html}</tr>
-        </thead>
-        <tbody>
-            {"".join(filas_html)}
-        </tbody>
-    </table>
-    """
-
-
-st.title("💊 Analizador de Alertas NODOFARMA")
-st.markdown("Pega directamente las alertas copiadas desde **NODOFARMA Asistencial** para revisarlas agrupadas por tipo.")
-
-texto_usuario = st.text_area(
-    "Pega aquí el texto de las alertas:",
-    height=220,
-    placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
-)
-
-if st.button("Analizar alertas", type="primary"):
-    if not texto_usuario.strip():
-        st.warning("Por favor, pega el texto de al menos una alerta antes de analizar.")
-    else:
-        bloques = extraer_bloques(texto_usuario)
-
-        if not bloques:
-            st.error(
-                "No se han podido separar las alertas. Revisa que el texto pegado incluya "
-                "los encabezados de NODOFARMA (INTERACCIÓN, CONTRAINDICACIÓN, PRECAUCIÓN, REACCIÓN ADVERSA o DUPLICIDAD)."
-            )
-        else:
-            resultados = [analizar_bloque(tipo, b_texto) for tipo, b_texto in bloques]
-            df = pd.DataFrame(resultados)
-
-            st.success(f"Alertas generadas: **{len(df)}**")
-
-            st.markdown(
-                """
-                <div class="leyenda-container">
-                    <strong>Leyenda de colores:</strong>
-                    <span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>
-                    <span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>
-                    <span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            tipos_presentes = [t for t in ORDEN_TIPOS if (df["Tipo de alerta"] == t).any()]
-            otros_tipos = [t for t in df["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
-
-            for tipo_grupo in tipos_presentes + otros_tipos:
-                sub_df = df[df["Tipo de alerta"] == tipo_grupo]
-                total_grupo = int(sub_df["Nº alertas"].sum())
-                titulo_exp = f"{tipo_grupo} ({total_grupo})"
-                with st.expander(titulo_exp, expanded=True):
-                    st.markdown(renderizar_tabla_grupo(sub_df), unsafe_allow_html=True)
-
-            csv_data = df.to_csv(index=False, sep=";").encode("utf-8-sig")
-            st.download_button(
-                label="📥 Descargar tabla en CSV",
-                data=csv_data,
-                file_name="alertas_nodofarma.csv",
-                mime="text/csv",
-            )
+        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|
