@@ -42,6 +42,7 @@ st.markdown("""
         font-size: 14px;
         margin-top: 10px;
         margin-bottom: 20px;
+        table-layout: auto;
     }
     .tabla-nodofarma th {
         background-color: #2c3e50;
@@ -55,7 +56,8 @@ st.markdown("""
         border: 1px solid #ccc;
         vertical-align: top;
         white-space: normal;
-        word-wrap: break-word;
+        overflow-wrap: anywhere;
+        word-break: break-word;
         color: #1f2937;
     }
     .fila-importante {
@@ -130,6 +132,13 @@ FORMAS_FARMACEUTICAS = (
 
 PATRON_CORTE_FORMA = re.compile(rf"({FORMAS_FARMACEUTICAS})(?=[A-ZÁÉÍÓÚÑ0-9])")
 
+def limpiar_ruido_interfaz(texto: str) -> str:
+    """Elimina textos propios de botones/estados de NODOFARMA si aparecen pegados."""
+    limpio = re.sub(r"Crear\s+incidencia", " ", texto, flags=re.IGNORECASE)
+    limpio = re.sub(r"Alerta\s+Revisada", " ", limpio, flags=re.IGNORECASE)
+    limpio = re.sub(r"\s+", " ", limpio).strip()
+    return limpio
+
 def normalizar_tipo(tipo_raw: str) -> str:
     t = tipo_raw.upper().strip()
     if "INTERACCI" in t:
@@ -163,10 +172,19 @@ def extraer_bloques(texto_completo: str) -> list:
 
 def separar_elementos_pegados(cadena_encabezado: str) -> list:
     marcada = PATRON_CORTE_FORMA.sub(r"\1|||", cadena_encabezado)
-    return [p.strip(" -•\t\n") for p in marcada.split("|||") if p.strip()]
+    elementos = []
+    for parte in marcada.split("|||"):
+        limpia = limpiar_ruido_interfaz(parte).strip(" -•\t\n")
+        if limpia:
+            elementos.append(limpia)
+    return elementos
 
 def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
-    cuerpo_limpio = re.sub(r"\s+", " ", cuerpo).strip()
+    """
+    Extrae el resumen completo del motivo/importancia a partir del propio texto
+    de NODOFARMA sin cortar ni inventar datos.
+    """
+    cuerpo_limpio = limpiar_ruido_interfaz(cuerpo)
 
     match_imp = re.search(
         r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
@@ -174,20 +192,11 @@ def extraer_resumen_del_texto(tipo: str, motivo: str, cuerpo: str) -> str:
         re.IGNORECASE
     )
     if match_imp and match_imp.group(1).strip():
-        texto_imp = match_imp.group(1).strip(" .:-")
-        frases = re.split(r"(?<=[.!?])\s+", texto_imp)
-        resumen = " ".join(frases[:2]).strip()
-        if len(resumen) > 220:
-            resumen = resumen[:217].rsplit(" ", 1)[0] + "..."
-        return resumen
+        return limpiar_ruido_interfaz(match_imp.group(1)).strip(" :-")
 
     if cuerpo_limpio:
-        texto_sin_viñetas = re.sub(r"^-\s*", "", cuerpo_limpio)
-        frases = re.split(r"(?<=[.!?])\s+", texto_sin_viñetas)
-        resumen = frases[0].strip() if frases else texto_sin_viñetas
-        if len(resumen) > 220:
-            resumen = resumen[:217].rsplit(" ", 1)[0] + "..."
-        return resumen
+        texto_sin_viñetas = re.sub(r"^\s*-\s*", "", cuerpo_limpio)
+        return limpiar_ruido_interfaz(texto_sin_viñetas).strip(" :-")
 
     return f"Alerta de tipo {tipo.lower()} relacionada con: {motivo}."
 
@@ -219,7 +228,7 @@ def determinar_grado_alerta(tipo: str, motivo: str, cuerpo: str) -> str:
     return "Media"
 
 def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
-    partes_corte = re.split(r"Crear incidencia|Alerta Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
+    partes_corte = re.split(r"Crear\s+incidencia|Alerta\s+Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
     zona_superior = partes_corte[0]
     zona_inferior = partes_corte[1] if len(partes_corte) > 1 else ""
 
@@ -245,7 +254,7 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
                 re.IGNORECASE | re.DOTALL
             )
             if match_efecto and match_efecto.group(1).strip():
-                motivo = re.sub(r"\s+", " ", match_efecto.group(1)).strip(" :-")
+                motivo = limpiar_ruido_interfaz(match_efecto.group(1)).strip(" :-")
             else:
                 motivo = "Interacción farmacológica"
         else:
@@ -261,13 +270,14 @@ def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
             farmacos = "No especificado"
             motivo = "No especificado"
 
-    motivo_formateado = motivo.capitalize() if motivo.isupper() else motivo
+    motivo_limpio = limpiar_ruido_interfaz(motivo)
+    motivo_formateado = motivo_limpio.capitalize() if motivo_limpio.isupper() else motivo_limpio
     grado = determinar_grado_alerta(tipo, motivo_formateado, zona_inferior)
     resumen = extraer_resumen_del_texto(tipo, motivo_formateado, zona_inferior)
 
     return {
         "Tipo de alerta": tipo,
-        "Fármacos implicados": farmacos,
+        "Fármacos implicados": limpiar_ruido_interfaz(farmacos),
         "Motivo": motivo_formateado,
         "Grado": grado,
         "Resumen del motivo": resumen,
