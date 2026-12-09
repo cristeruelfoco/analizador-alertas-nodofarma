@@ -149,11 +149,84 @@ def limpiar_texto(texto):
 # DETECCIÓN DE MEDICAMENTOS
 # =========================================================
 
+
 def detectar_medicamentos(texto):
-    # Buscar los medicamentos únicamente en la cabecera,
-    # antes de "Crear incidencia".
+    # Buscar primero en la cabecera comercial.
     cabecera = texto.split("Crear incidencia")[0]
-    texto_normalizado = normalizar(cabecera)
+
+    # Buscar también en el apartado de principios activos
+    # situado después de "Alerta Revisada".
+    if "Alerta Revisada" in texto:
+        cuerpo = texto.split("Alerta Revisada", 1)[1]
+
+        # Limitar la búsqueda a la zona anterior a la descripción
+        # extensa de la interacción.
+        cuerpo = re.split(
+            r"\bEFECTO\b|\bIMPORTANCIA\b",
+            cuerpo,
+            maxsplit=1,
+            flags=re.IGNORECASE
+        )[0]
+
+        texto_busqueda = cabecera + " " + cuerpo
+    else:
+        texto_busqueda = cabecera
+
+    texto_normalizado = normalizar(texto_busqueda)
+    cabecera_normalizada = normalizar(cabecera)
+
+    encontrados = []
+
+    for principio, alias_lista in MEDICAMENTOS.items():
+        coincidencias_cabecera = []
+        coincidencias_genericas = []
+
+        for alias in alias_lista:
+            alias_normalizado = normalizar(alias)
+
+            patron = (
+                r"(?<![a-z0-9])"
+                + re.escape(alias_normalizado)
+                + r"(?![a-z0-9])"
+            )
+
+            if re.search(patron, cabecera_normalizada):
+                coincidencias_cabecera.append(alias)
+
+            elif re.search(patron, texto_normalizado):
+                coincidencias_genericas.append(alias)
+
+        coincidencias = coincidencias_cabecera or coincidencias_genericas
+
+        if coincidencias:
+            alias_elegido = max(coincidencias, key=len)
+            alias_normalizado = normalizar(alias_elegido)
+
+            if principio == "Citalopram" and "combix" in alias_normalizado:
+                nombre = "Citalopram Combix"
+            elif principio == "Apixaban" and "eliquis" in alias_normalizado:
+                nombre = "Eliquis (apixabán)"
+            elif principio == "Metamizol" and "alter" in alias_normalizado:
+                nombre = "Metamizol Alter"
+            elif principio == "Carbonato cálcico":
+                nombre = "Natecal D Flas" if "flas" in alias_normalizado else "Natecal D"
+            elif principio == "Ácido alendrónico":
+                nombre = "Ácido alendrónico Almus" if "almus" in alias_normalizado else "Ácido alendrónico"
+            elif principio == "Pitavastatina" and "alipza" in alias_normalizado:
+                nombre = "Alipza (pitavastatina)"
+            elif principio == "Linagliptina" and "trajenta" in alias_normalizado:
+                nombre = "Trajenta (linagliptina)"
+            elif principio == "Nitroglicerina" and "nitrofix" in alias_normalizado:
+                nombre = "Nitrofix"
+            elif principio == "Nitroglicerina" and "minitran" in alias_normalizado:
+                nombre = "Minitran"
+            else:
+                nombre = principio
+
+            encontrados.append(nombre)
+
+    return list(dict.fromkeys(encontrados))
+
 
     encontrados = []
 
