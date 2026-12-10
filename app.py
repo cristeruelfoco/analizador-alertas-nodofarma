@@ -154,8 +154,9 @@ PRINCIPIOS_CONOCIDOS = {
 
 def leer_secreto(clave: str, defecto: str = "") -> str:
     try:
-        if clave in st.secrets:
-            val = st.secrets[clave]
+        secrets_obj = getattr(st, "secrets", None)
+        if secrets_obj is not None and clave in secrets_obj:
+            val = secrets_obj[clave]
             if val is not None and str(val).strip():
                 return str(val).strip()
     except Exception:
@@ -176,23 +177,27 @@ def obtener_clave_admin() -> str:
 
 
 def cargar_tandas_disco() -> list[dict]:
-    if not RUTA_TANDAS.exists():
-        return []
     try:
+        if not RUTA_TANDAS.exists():
+            return []
         raw = json.loads(RUTA_TANDAS.read_text(encoding="utf-8"))
         if not isinstance(raw, list):
             return []
         tandas_ok = []
-        for item in raw:
+        for idx, item in enumerate(raw):
+            if not isinstance(item, dict):
+                continue
             registros = item.get("registros", [])
+            if not isinstance(registros, list):
+                registros = []
             df_t = pd.DataFrame(registros).reset_index(drop=True)
             tandas_ok.append(
                 {
-                    "id": item.get("id", ""),
-                    "propietario": item.get("propietario", ""),
-                    "nombre_propietario": item.get("nombre_propietario", ""),
-                    "nombre": item.get("nombre", ""),
-                    "fecha_hora": item.get("fecha_hora", ""),
+                    "id": str(item.get("id") or f"tanda_{idx}"),
+                    "propietario": str(item.get("propietario") or ""),
+                    "nombre_propietario": str(item.get("nombre_propietario") or item.get("propietario") or "Usuario"),
+                    "nombre": str(item.get("nombre") or ""),
+                    "fecha_hora": str(item.get("fecha_hora") or ""),
                     "df": df_t,
                 }
             )
@@ -202,21 +207,24 @@ def cargar_tandas_disco() -> list[dict]:
 
 
 def guardar_tandas_disco(lista_tandas: list[dict]):
-    serializable = []
-    for t in lista_tandas:
-        df_t = t.get("df")
-        registros = df_t.to_dict(orient="records") if isinstance(df_t, pd.DataFrame) else []
-        serializable.append(
-            {
-                "id": t.get("id", ""),
-                "propietario": t.get("propietario", ""),
-                "nombre_propietario": t.get("nombre_propietario", ""),
-                "nombre": t.get("nombre", ""),
-                "fecha_hora": t.get("fecha_hora", ""),
-                "registros": registros,
-            }
-        )
-    RUTA_TANDAS.write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        serializable = []
+        for t in lista_tandas:
+            df_t = t.get("df")
+            registros = df_t.to_dict(orient="records") if isinstance(df_t, pd.DataFrame) else []
+            serializable.append(
+                {
+                    "id": t.get("id", ""),
+                    "propietario": t.get("propietario", ""),
+                    "nombre_propietario": t.get("nombre_propietario", ""),
+                    "nombre": t.get("nombre", ""),
+                    "fecha_hora": t.get("fecha_hora", ""),
+                    "registros": registros,
+                }
+            )
+        RUTA_TANDAS.write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def autenticar(usuario_entrada: str, clave_entrada: str) -> dict | None:
@@ -249,7 +257,7 @@ def autenticar(usuario_entrada: str, clave_entrada: str) -> dict | None:
 
 
 def exigir_login():
-    if "sesion" not in st.session_state:
+    if "sesion" not in st.session_state or not isinstance(st.session_state.sesion, dict):
         st.session_state.sesion = None
 
     if st.session_state.sesion is None:
@@ -272,11 +280,11 @@ def exigir_login():
 exigir_login()
 
 sesion = st.session_state.sesion
-es_admin = sesion["rol"] == "admin"
+es_admin = sesion.get("rol") == "admin"
 
 if "df_alertas" not in st.session_state:
     st.session_state.df_alertas = None
-if "tandas" not in st.session_state:
+if "tandas" not in st.session_state or not isinstance(st.session_state.tandas, list):
     st.session_state.tandas = cargar_tandas_disco()
 if "tanda_activa" not in st.session_state:
     st.session_state.tanda_activa = None
@@ -381,24 +389,6 @@ st.markdown(
             margin-bottom: 10px;
             color: #1f2937;
         }
-        div[data-testid="stHorizontalBlock"] > div:nth-child(1) button {
-            background-color: #C0392B !important;
-            color: #FFFFFF !important;
-            border: 1px solid #A93226 !important;
-            font-weight: 600;
-        }
-        div[data-testid="stHorizontalBlock"] > div:nth-child(2) button {
-            background-color: #1E8449 !important;
-            color: #FFFFFF !important;
-            border: 1px solid #196F3D !important;
-            font-weight: 600;
-        }
-        div[data-testid="stHorizontalBlock"] > div:nth-child(3) button {
-            background-color: #2471A3 !important;
-            color: #FFFFFF !important;
-            border: 1px solid #1F618D !important;
-            font-weight: 600;
-        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -444,7 +434,8 @@ ORDEN_TIPOS = ["Interacción", "Contraindicación", "Precaución", "Reacción ad
 
 def sin_tildes(texto: str) -> str:
     return (
-        texto.lower()
+        str(texto or "")
+        .lower()
         .replace("á", "a")
         .replace("é", "e")
         .replace("í", "i")
@@ -455,13 +446,13 @@ def sin_tildes(texto: str) -> str:
 
 
 def limpiar_ruido(texto: str) -> str:
-    limpio = re.sub(r"Crear\s+incidencia", " ", texto, flags=re.IGNORECASE)
+    limpio = re.sub(r"Crear\s+incidencia", " ", str(texto or ""), flags=re.IGNORECASE)
     limpio = re.sub(r"Alerta\s+Revisada", " ", limpio, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", limpio).strip()
 
 
 def normalizar_tipo(tipo_raw: str) -> str:
-    t = tipo_raw.upper().strip()
+    t = str(tipo_raw or "").upper().strip()
     if "INTERACCI" in t:
         return "Interacción"
     if "CONTRAINDICACI" in t:
@@ -472,11 +463,11 @@ def normalizar_tipo(tipo_raw: str) -> str:
         return "Reacción adversa"
     if "DUPLICIDAD" in t:
         return "Duplicidad"
-    return tipo_raw.capitalize()
+    return t.capitalize()
 
 
 def extraer_bloques(texto_completo: str) -> list:
-    texto = texto_completo.replace("\r\n", "\n").replace("\r", "\n").strip()
+    texto = str(texto_completo or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     coincidencias = list(PATRON_INICIO_ALERTA.finditer(texto))
     if not coincidencias:
         return []
@@ -699,377 +690,4 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
         es_dolor = "dolor" in m_low
         es_cirugia = "cirug" in m_low
         es_depresion = "depres" in m_low
-        es_dislipemia = "dislipem" in m_low
-        es_hiperuricemia = "hiperuricem" in m_low
-
-        if "bisoprolol" in f_low:
-            if es_angina_o_ci:
-                return f"No conviene suspender {etiqueta_f} de forma brusca por riesgo de rebote o empeoramiento de la angina.{nota}"
-            if es_diabetes:
-                return f"Con {etiqueta_f} en diabetes, ten presente que puede enmascarar síntomas de hipoglucemia (como las palpitaciones), salvo el sudor.{nota}"
-            if es_cirugia:
-                return f"Si hay cirugía programada, la retirada o mantenimiento de {etiqueta_f} debe pautarse con el médico (habitualmente con margen previo si se interrumpe).{nota}"
-            if es_depresion:
-                return f"Conviene observar el estado anímico al iniciar o ajustar {etiqueta_f} y consultar si aparece decaimiento o empeoramiento.{nota}"
-
-        if "nitrofix" in f_low:
-            return f"Al usar {etiqueta_f} en patología isquémica, vigila mareos, hipotensión o cefalea al inicio y el seguimiento si hay infarto o insuficiencia cardíaca recientes.{nota}"
-
-        if "furosemida" in f_low:
-            if es_angina_o_ci:
-                return f"Con {etiqueta_f}, evita bajadas bruscas de tensión o deshidratación que comprometan el riego coronario.{nota}"
-            if es_diabetes:
-                return f"Vigila hidratación, electrolitos y control glucémico con {etiqueta_f}, adaptando líquidos y sal según indicación médica.{nota}"
-            if es_hiperuricemia:
-                return f"{etiqueta_f.capitalize()} puede elevar el ácido úrico; pregunta si el paciente tiene antecedentes de gota o molestias articulares.{nota}"
-            if es_dislipemia:
-                return f"En dislipemia con {etiqueta_f}, conviene revisar el control metabólico general y confirmar que no haya deterioro renal asociado.{nota}"
-
-        if "metamizol" in f_low and es_angina_o_ci:
-            return f"Con {etiqueta_f} en enfermedad coronaria o angina, vigila posibles bajadas de tensión o inestabilidad circulatoria y el estado renal/hepático.{nota}"
-
-        if "alendronico" in f_low:
-            if es_dolor:
-                return f"Comprueba que {etiqueta_f} se toma en ayunas con un vaso lleno de agua y sin tumbarse después; si hay ardor, dolor al tragar o dolor torácico, consulta al médico.{nota}"
-            if es_diabetes:
-                return f"Mantén la pauta de toma esofágica correcta de {etiqueta_f} y revisa si hay molestias digestivas o cambios en el control glucémico.{nota}"
-
-        if "alipza" in f_low and es_dolor:
-            return f"Si el dolor que aparece con {etiqueta_f} es muscular, debilidad o calambres (sobre todo con fiebre o malestar), conviene valorar niveles de CPK y consultar.{nota}"
-
-        if "trajenta" in f_low:
-            if es_diabetes:
-                return f"Con {etiqueta_f}, revisa el control glucémico —especialmente si hay cirugía o cuadros agudos— y recuerda que no sustituye a la insulina en diabetes tipo 1.{nota}"
-            if es_dolor:
-                return f"Si el dolor con {etiqueta_f} es abdominal intenso y persistente (a veces hacia la espalda), conviene descartar pancreatitis y consultar al médico.{nota}"
-
-        if "eliquis" in f_low:
-            if es_cirugia:
-                return f"Ante cirugía con {etiqueta_f}, debe planificarse con el médico la pausa previa (24–48 h según sangrado del procedimiento) y la reanudación.{nota}"
-            if es_hta:
-                return f"Mantener bien controlada la presión arterial con {etiqueta_f} es clave para reducir el riesgo de sangrado; vigila hematomas o sangrados.{nota}"
-
-        if "citalopram" in f_low:
-            if es_diabetes:
-                return f"Con {etiqueta_f} en diabetes, vigila fluctuaciones de glucemia (hipo o hiperglucemia) al iniciar o cambiar dosis.{nota}"
-            if es_angina_o_ci:
-                return f"En cardiopatía isquémica con {etiqueta_f}, ten en cuenta el riesgo de prolongación del QT y vigila palpitaciones, mareos o síntomas cardíacos.{nota}"
-
-        if es_hta:
-            return f"Revisa el control de la presión arterial y la tolerancia a {etiqueta_f}, vigilando mareos, cansancio o subidas tensionales.{nota}"
-
-        return f"Valora el estado actual del paciente respecto a {motivo_txt} y si hay síntomas nuevos o dudas con {etiqueta_f}.{nota}"
-
-    if tipo == "Reacción adversa":
-        es_critica_ram = any(
-            k in f"{m_low} {c_low}"
-            for k in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
-        )
-        if es_critica_ram:
-            return (
-                f"Precaución alta con {etiqueta_f} ({motivo_txt}): si aparecen síntomas compatibles o empeoramiento agudo, consultar o derivar de inmediato.{nota}"
-            )
-        return frase_ram_directa(etiqueta_f, motivo_txt, m_low, f_low, c_low)
-
-    bloques_imp = re.findall(
-        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
-        cuerpo_sin_corchetes,
-        re.IGNORECASE,
-    )
-    if bloques_imp:
-        elegido = bloques_imp[-1].strip(" .:-") if len(bloques_imp) > 1 else bloques_imp[0].strip(" .:-")
-        if len(bloques_imp) == 1:
-            elegido = re.split(r"(?<=[.!?])\s+", elegido)[0].strip(" .:-")
-        if elegido:
-            return elegido + ("." if not elegido.endswith(".") else "")
-
-    secciones = [
-        re.sub(r"\[([^\]]+)\]", r"\1", s.strip(" .:-"))
-        for s in re.split(r"\s+-\s+", " " + cuerpo_sin_corchetes)
-        if s.strip()
-    ]
-    if tiene_motivo:
-        claves = [
-            re.sub(r"[^a-z]", "", sin_tildes(p))
-            for p in motivo_limpio.split()
-            if len(re.sub(r"[^a-z]", "", sin_tildes(p))) >= 4
-        ]
-        for clave in claves:
-            for sec in secciones:
-                if clave and clave in sin_tildes(sec):
-                    return sintetizar_con_motivo(sec, motivo_limpio)
-
-    if len(cuerpo_sin_corchetes) > 25:
-        resumen_texto = sintetizar_con_motivo(cuerpo_sin_corchetes, motivo_limpio)
-        return (
-            f"Esta alerta corresponde a {etiqueta_f} por {motivo_txt}. "
-            f"En resumen, {resumen_texto[0].lower() + resumen_texto[1:]}"
-        )
-
-    return f"Alerta de {tipo.lower()} por {motivo_txt}."
-
-
-def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
-    m_low = sin_tildes(motivo)
-    c_low = sin_tildes(cuerpo)
-    todo_low = f"{m_low} {c_low}"
-
-    frases_habituales_seguras = [
-        "frecuentemente utilizada en clinica",
-        "frecuentemente utilizados en clinica",
-        "amplia experiencia clinica",
-        "bastante segura",
-        "bien tolerada",
-        "uso habitual",
-        "asociacion habitual",
-        "sin significacion clinica",
-        "poco significativo",
-        "riesgo bajo",
-    ]
-    if tipo in ["Interacción", "Precaución"] and any(f in todo_low for f in frases_habituales_seguras):
-        return "Sin importancia"
-
-    m_imp = re.search(
-        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
-        c_low,
-    )
-    imp_txt = m_imp.group(1) if m_imp else ""
-
-    if imp_txt:
-        if any(p in imp_txt for p in ["sin significacion", "poco significativo", "minima", "baja"]):
-            return "Sin importancia"
-        if "leve" in imp_txt:
-            return "Leve"
-        if any(p in imp_txt for p in ["moderad", "media"]):
-            return "Media"
-        if any(p in imp_txt for p in ["muy grave", "mortal", "alta", "contraindicada"]):
-            return "Importante"
-
-    if tipo == "Contraindicación":
-        graves_ci = [
-            "hipersensibilidad", "alergia", "embarazo", "lactancia",
-            "hemorragia activa", "insuficiencia renal grave", "insuficiencia hepatica grave",
-            "anafilax", "angioedema", "ulcera peptica activa", "shock",
-        ]
-        if any(p in todo_low for p in graves_ci):
-            return "Importante"
-        return "Media"
-
-    if tipo == "Reacción adversa":
-        if any(
-            p in c_low
-            for p in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
-        ):
-            return "Importante"
-        return "Media"
-
-    if tipo == "Interacción":
-        riesgos_graves = [
-            "riesgo de hemorragia grave", "hemorragia digestiva", "arritmia ventricular",
-            "torsades", "prolongacion del qt", "rabdomiolisis", "hiperpotasemia grave",
-            "depresion respiratoria", "sindrome serotoninergico", "toxicidad grave",
-            "contraindicada la asociacion",
-        ]
-        if any(p in todo_low for p in riesgos_graves):
-            return "Importante"
-        if any(p in c_low for p in ["relevancia leve", "importancia leve", "interaccion leve"]):
-            return "Leve"
-        return "Media"
-
-    if tipo == "Duplicidad":
-        return "Media"
-
-    if any(p in m_low for p in ["embarazo", "insuficiencia renal grave", "insuficiencia hepatica grave"]):
-        return "Importante"
-    if tipo == "Precaución":
-        return "Leve"
-    return "Media"
-
-
-def es_mucha_importancia(row: pd.Series) -> tuple[bool, str]:
-    tipo = str(row["Tipo de alerta"])
-    grado = str(row["Grado"])
-    if grado != "Importante":
-        return False, ""
-    if tipo == "Contraindicación":
-        return True, "Contraindicación de relevancia alta: revisar situación clínica o consultar con el médico antes de dispensar."
-    return True, "Alerta de importancia alta con impacto clínico relevante: valorar derivación o consulta médica."
-
-
-def derivacion_fila(tipo: str, grado: str, motivo: str, resumen: str) -> str:
-    prio, _ = es_mucha_importancia(
-        pd.Series({"Tipo de alerta": tipo, "Grado": grado, "Motivo": motivo, "Resumen del motivo": resumen})
-    )
-    if prio:
-        return "Sí — Valorar derivación médica"
-    if str(grado) == "Importante":
-        return "Valorar consulta médica"
-    return "No prioritaria"
-
-
-def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
-    tipo = str(row["Tipo de alerta"])
-    resumen = str(row["Resumen del motivo"])
-    texto = sin_tildes(f"{tipo} {row['Motivo']} {resumen}")
-    if tipo == "Reacción adversa":
-        return (
-            "RNM · Inseguridad (resultado clínico)",
-            "Posible efecto adverso asociado al medicamento según el texto de la alerta; confirmar si hay síntomas en el paciente.",
-            "Confirmar tolerancia clínica y valorar seguimiento o consulta médica si existen síntomas.",
-        )
-    if tipo == "Duplicidad":
-        return (
-            "PRM · Duplicidad / Uso inadecuado",
-            "Alerta de duplicidad detectada en el encabezado; comprobar si el paciente toma ambos medicamentos a la vez.",
-            "Revisar pauta activa con el paciente y valorar conciliación o revisión médica.",
-        )
-    if tipo == "Contraindicación":
-        return (
-            "PRM · Contraindicación / Seguridad",
-            resumen,
-            "Verificar situación clínica del paciente y consultar con el médico antes de dispensar.",
-        )
-    if tipo == "Interacción":
-        inefectividad = any(k in texto for k in ["reduccion", "descens", "perdida de la actividad", "disminu", "menor eficacia"])
-        seguridad = any(k in texto for k in ["hemorrag", "toxic", "arritmi", "hipotension", "miopatia", "aumento de los niveles"])
-        if inefectividad and not seguridad:
-            return ("RNM · Inefectividad potencial (vía interacción)", resumen, "Revisar posología, separación de tomas o pauta.")
-        if seguridad:
-            return ("RNM · Inseguridad potencial (vía interacción)", resumen, "Vigilar signos clínicos y valorar consulta médica.")
-        return ("PRM · Interacción farmacológica", resumen, "Valorar relevancia clínica y pauta de administración.")
-    return ("PRM · Precaución / Condición clínica", resumen, "Comprobar el factor de precaución indicado y vigilar evolución.")
-
-
-def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
-    partes = re.split(r"Crear\s+incidencia|Alerta\s+Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
-    sup = re.sub(
-        r"^(?:INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)\s*",
-        "",
-        partes[0],
-        count=1,
-        flags=re.IGNORECASE,
-    ).strip()
-    inf = partes[1] if len(partes) > 1 else ""
-
-    elementos = []
-    for linea in sup.split("\n"):
-        if linea.strip():
-            elementos.extend(separar_elementos_pegados(linea.strip()))
-
-    if tipo in ["Interacción", "Duplicidad"]:
-        farmacos = " + ".join(elementos) if elementos else "No especificado"
-        if tipo == "Interacción":
-            m_ef = re.search(r"\bEFECTO\b\s*(.*?)\s*\bIMPORTANCIA\b", inf, re.IGNORECASE | re.DOTALL)
-            motivo = limpiar_ruido(m_ef.group(1)).strip(" :-") if (m_ef and m_ef.group(1).strip()) else "Interacción farmacológica"
-        else:
-            motivo = "Posible duplicidad terapéutica"
-    else:
-        if len(elementos) >= 2:
-            motivo = elementos[-1]
-            farmacos = " + ".join(elementos[:-1])
-        elif len(elementos) == 1:
-            farmacos = elementos[0]
-            motivo = "Revisar detalle de la alerta"
-        else:
-            farmacos = "No especificado"
-            motivo = "No especificado"
-
-    motivo_limpio = limpiar_ruido(motivo)
-    motivo_fmt = motivo_limpio.capitalize() if motivo_limpio.isupper() else motivo_limpio
-    farmacos_limpios = limpiar_ruido(farmacos)
-    grado = determinar_grado(tipo, motivo_fmt, inf)
-    resumen = extraer_resumen(tipo, motivo_fmt, inf, farmacos=farmacos_limpios)
-    return {
-        "Tipo de alerta": tipo,
-        "Fármacos implicados": farmacos_limpios,
-        "Motivo": motivo_fmt,
-        "Grado": grado,
-        "Resumen del motivo": resumen,
-        "Derivación al médico": derivacion_fila(tipo, grado, motivo_fmt, resumen),
-    }
-
-
-def formatear_farmacos(cadena: str) -> str:
-    partes = [p.strip() for p in cadena.split(" + ") if p.strip()]
-    if len(partes) <= 1:
-        return html.escape(cadena)
-    badges = [
-        f'<span class="badge-farmaco" style="background-color: {PATRON_COLORES_MULTI[i % 2]};">{html.escape(f)}</span>'
-        for i, f in enumerate(partes)
-    ]
-    return ' <span style="font-weight:bold;">+</span> '.join(badges)
-
-
-def renderizar_tabla(sub_df: pd.DataFrame) -> str:
-    cols = [
-        "Tipo de alerta",
-        "Fármacos implicados",
-        "Motivo",
-        "Grado",
-        "Resumen del motivo",
-        "Derivación al médico",
-    ]
-    filas = []
-    for _, r in sub_df.iterrows():
-        g = str(r["Grado"]).lower()
-        if "importante" in g and "sin" not in g:
-            clase = "fila-importante"
-        elif "leve" in g:
-            clase = "fila-leve"
-        elif "sin importancia" in g:
-            clase = "fila-sin-importancia"
-        else:
-            clase = "fila-media"
-        celdas = []
-        for c in cols:
-            val = str(r.get(c, ""))
-            if c == "Tipo de alerta":
-                celdas.append(f"<td><strong>{html.escape(val)}</strong></td>")
-            elif c == "Fármacos implicados":
-                celdas.append(f"<td>{formatear_farmacos(val)}</td>")
-            elif c == "Derivación al médico":
-                celdas.append(f'<td><span class="derivacion-pequena">{html.escape(val)}</span></td>')
-            else:
-                celdas.append(f"<td>{html.escape(val)}</td>")
-        filas.append(f'<tr class="{clase}">{"".join(celdas)}</tr>')
-    cab = "".join(f"<th>{html.escape(c)}</th>" for c in cols)
-    return f'<table class="tabla-nodofarma"><thead><tr>{cab}</tr></thead><tbody>{"".join(filas)}</tbody></table>'
-
-
-def tandas_visibles() -> list[dict]:
-    if es_admin:
-        return st.session_state.tandas
-    return [t for t in st.session_state.tandas if t["propietario"] == sesion["username"]]
-
-
-def etiqueta_tanda(t: dict) -> str:
-    f_reg = t.get("fecha_hora", "")
-    txt = f"{t['nombre']} · {f_reg} · {len(t['df'])} alertas" if t["nombre"] else f"{f_reg} · {len(t['df'])} alertas"
-    return f"[{t['nombre_propietario']}] {txt}" if es_admin else txt
-
-
-def guardar_tanda(df_act: pd.DataFrame, nombre: str):
-    ahora = datetime.now()
-    tid = f"{sesion['username']}_{ahora.strftime('%Y%m%d%H%M%S%f')}"
-    st.session_state.tandas.insert(
-        0,
-        {
-            "id": tid,
-            "propietario": sesion["username"],
-            "nombre_propietario": sesion["nombre"],
-            "nombre": nombre.strip(),
-            "fecha_hora": ahora.strftime("%Y-%m-%d %H:%M:%S"),
-            "df": df_act.copy().reset_index(drop=True),
-        },
-    )
-    st.session_state.tanda_activa = tid
-    guardar_tandas_disco(st.session_state.tandas)
-
-
-def borrar_de_tanda(tid: str, indices: list[int]):
-    for t in st.session_state.tandas:
-        if t["id"] == tid:
-            rest = t["df"].reset_index(drop=True).drop(index=indices).reset_index(drop=True)
-            t["df"] = rest
-            if st.session_state.tanda_activa == tid:
-                st.session_state
+        es_dislipemia = "dislipem" in m
