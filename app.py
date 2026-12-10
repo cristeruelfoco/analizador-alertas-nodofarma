@@ -128,17 +128,27 @@ FARMACIAS_44001_44107 = {
 }
 
 PRINCIPIOS_CONOCIDOS = {
-    "eliquis": "apixabán (anticoagulante oral)",
-    "apixaban": "apixabán (anticoagulante oral)",
-    "celecoxib": "celecoxib (antiinflamatorio inhibidor de la COX-2)",
-    "xarelto": "rivaroxabán (anticoagulante oral)",
-    "pradaxa": "dabigatrán (anticoagulante oral)",
-    "sintrom": "acenocumarol (anticoagulante dicumarínico)",
-    "aldocumar": "warfarina (anticoagulante dicumarínico)",
-    "valsartan": "valsartán (ARA-II)",
-    "hidroclorotiazida": "hidroclorotiazida (diurético tiazídico)",
+    "eliquis": "apixabán",
+    "apixaban": "apixabán",
+    "celecoxib": "celecoxib",
+    "xarelto": "rivaroxabán",
+    "pradaxa": "dabigatrán",
+    "sintrom": "acenocumarol",
+    "aldocumar": "warfarina",
+    "valsartan": "valsartán",
+    "hidroclorotiazida": "hidroclorotiazida",
     "somazina": "citicolina",
     "citicolina": "citicolina",
+    "metamizol": "metamizol",
+    "alendronico": "ácido alendrónico",
+    "furosemida": "furosemida",
+    "bisoprolol": "bisoprolol",
+    "nitrofix": "nitroglicerina",
+    "alipza": "pitavastatina",
+    "trajenta": "linagliptina",
+    "citalopram": "citalopram",
+    "alopurinol": "alopurinol",
+    "acfol": "ácido fólico",
 }
 
 
@@ -542,6 +552,12 @@ def extraer_dato_cuerpo_relevante(cuerpo_sin_corchetes: str, motivo: str) -> str
     texto = re.sub(r"\s+", " ", texto).strip(" .:-")
     if not texto or len(texto) < 12:
         return ""
+    m_low = sin_tildes(motivo or "")
+    t_low = sin_tildes(texto)
+    if "angina" in m_low and any(k in t_low for k in ["suicid", "autolesi"]):
+        return ""
+    if "dislipem" in m_low and "insuficiencia renal" in t_low and len(t_low) < 25:
+        return ""
     palabras_m = [
         re.sub(r"[^a-z]", "", sin_tildes(p))
         for p in (motivo or "").split()
@@ -552,10 +568,78 @@ def extraer_dato_cuerpo_relevante(cuerpo_sin_corchetes: str, motivo: str) -> str
         for o in oraciones:
             if p in sin_tildes(o):
                 limpia = o if o.endswith(".") else o + "."
-                return limpia if len(limpia) <= 230 else limpia[:227].rsplit(" ", 1)[0] + "..."
+                return limpia if len(limpia) <= 220 else limpia[:217].rsplit(" ", 1)[0] + "..."
     primera = oraciones[0] if oraciones else texto
     limpia = primera if primera.endswith(".") else primera + "."
-    return limpia if len(limpia) <= 230 else limpia[:227].rsplit(" ", 1)[0] + "..."
+    return limpia if len(limpia) <= 220 else limpia[:217].rsplit(" ", 1)[0] + "..."
+
+
+def frase_ram_directa(etiqueta_f: str, motivo_txt: str, m_low: str, f_low: str, c_low: str) -> str:
+    es_diabetes = "diabet" in m_low
+    es_dislipemia = "dislipem" in m_low
+    es_hiperuricemia = "hiperuricem" in m_low
+    es_depresion = "depres" in m_low
+    es_hta = any(k in m_low for k in ["hipertension", "tension arterial", "presion arterial"])
+    es_angina_o_ci = any(k in m_low for k in ["angina", "cardiopatia isquem", "isquem", "infarto", "miocardio"])
+    es_dolor = "dolor" in m_low
+
+    if "furosemida" in f_low:
+        if es_diabetes:
+            return f"Precaución en persona diabética al tomar {etiqueta_f} porque puede producir hiperglucemia o descompensación del azúcar."
+        if es_dislipemia:
+            return f"Precaución en dislipemia con {etiqueta_f} porque puede alterar lípidos (colesterol/triglicéridos) de forma dosis-dependiente."
+        if es_hiperuricemia:
+            return f"Precaución en hiperuricemia con {etiqueta_f} porque puede elevar el ácido úrico y precipitar gota."
+
+    if "alopurinol" in f_low:
+        if es_diabetes:
+            return f"Precaución en diabetes con {etiqueta_f} si se describe alteración metabólica; vigilar control glucémico."
+        if es_depresion:
+            return f"Precaución en depresión con {etiqueta_f} porque se han descrito casos raros de estado de ánimo bajo o cambios neuropsiquiátricos."
+        if es_dislipemia:
+            return f"Precaución en dislipemia con {etiqueta_f} si se asocia a alteración metabólica o función renal/hepática."
+        if es_hta:
+            return f"Precaución en hipertensión con {etiqueta_f} si aparecen cambios tensionales o síntomas cardiovasculares."
+        if es_angina_o_ci:
+            return f"Precaución en cardiopatía isquémica o angina con {etiqueta_f} ante posibles molestias torácicas o cambios cardíacos."
+        if es_dolor:
+            return f"Precaución si aparece dolor con {etiqueta_f}; valorar molestias digestivas (dolor abdominal, náuseas) o síntomas nuevos."
+
+    if "bisoprolol" in f_low:
+        if es_depresion:
+            return f"Precaución en depresión con {etiqueta_f} porque puede favorecer decaimiento o trastornos del sueño."
+        if es_dislipemia:
+            return f"Precaución en dislipemia con {etiqueta_f} por posibles cambios en el perfil lipídico propios de betabloqueantes."
+        if es_dolor:
+            return f"Precaución si hay dolor con {etiqueta_f}; revisar si es molestia gastrointestinal (dolor abdominal, estreñimiento o diarrea)."
+
+    if "alendronico" in f_low and es_dolor:
+        return f"Precaución con {etiqueta_f} si hay dolor abdominal o retroesternal/esofágico; comprobar toma correcta para evitar irritación o úlcera esofágica."
+
+    if "nitrofix" in f_low and es_dolor:
+        return f"Precaución con {etiqueta_f} si aparece dolor abdominal, cefalea o malestar al usar el parche."
+
+    if "acfol" in f_low and es_depresion:
+        return f"Precaución en depresión con {etiqueta_f} porque se han notificado cambios anímicos o neuropsiquiátricos raros."
+
+    if "citalopram" in f_low and es_dolor:
+        return f"Precaución con {etiqueta_f} si aparece dolor osteomuscular o mialgia."
+
+    if "alipza" in f_low and es_dolor:
+        return f"Precaución con {etiqueta_f} si hay dolor abdominal o muscular; vigilar si se acompaña de malestar o síntomas de alarma."
+
+    if "trajenta" in f_low:
+        if es_hiperuricemia:
+            return f"Precaución en hiperuricemia con {etiqueta_f} porque figura entre las reacciones metabólicas descritas."
+        if es_dolor:
+            return f"Precaución con {etiqueta_f} ante dolor osteomuscular o abdominal persistente."
+
+    if "hiperglucemia" in c_low and es_diabetes:
+        return f"Precaución en persona diabética con {etiqueta_f} porque una reacción adversa descrita es la hiperglucemia."
+    if "hiperuricemia" in c_low and es_hiperuricemia:
+        return f"Precaución en hiperuricemia con {etiqueta_f} porque puede aumentar el ácido úrico."
+
+    return f"Precaución en {motivo_txt} con {etiqueta_f} porque {motivo_txt} figura como reacción adversa descrita; revisar si hay síntomas."
 
 
 def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> str:
@@ -569,6 +653,7 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
     tiene_motivo = bool(motivo_limpio and m_low not in {"no especificado", "revisar detalle de la alerta"})
     motivo_txt = motivo_limpio.lower() if tiene_motivo else "la condición clínica indicada"
     dato_cuerpo = extraer_dato_cuerpo_relevante(cuerpo_sin_corchetes, motivo_limpio)
+    nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
 
     if tipo == "Contraindicación":
         claves_adv = []
@@ -609,103 +694,82 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
 
     if tipo == "Precaución":
         es_hta = any(k in m_low for k in ["hipertension", "tension arterial", "presion arterial"])
-        es_cv = any(k in m_low for k in ["infarto", "miocardio", "isquem", "coronar", "cardiopatia", "arteriopatia", "ictus", "acv", "cerebrovascular", "insuficiencia cardiaca", "tromb"])
+        es_angina_o_ci = any(k in m_low for k in ["angina", "cardiopatia isquem", "isquem", "infarto", "miocardio"])
+        es_diabetes = "diabet" in m_low
+        es_dolor = "dolor" in m_low
+        es_cirugia = "cirug" in m_low
+        es_depresion = "depres" in m_low
+        es_dislipemia = "dislipem" in m_low
+        es_hiperuricemia = "hiperuricem" in m_low
+
+        if "bisoprolol" in f_low:
+            if es_angina_o_ci:
+                return f"No conviene suspender {etiqueta_f} de forma brusca por riesgo de rebote o empeoramiento de la angina.{nota}"
+            if es_diabetes:
+                return f"Con {etiqueta_f} en diabetes, ten presente que puede enmascarar síntomas de hipoglucemia (como las palpitaciones), salvo el sudor.{nota}"
+            if es_cirugia:
+                return f"Si hay cirugía programada, la retirada o mantenimiento de {etiqueta_f} debe pautarse con el médico (habitualmente con margen previo si se interrumpe).{nota}"
+            if es_depresion:
+                return f"Conviene observar el estado anímico al iniciar o ajustar {etiqueta_f} y consultar si aparece decaimiento o empeoramiento.{nota}"
+
+        if "nitrofix" in f_low:
+            return f"Al usar {etiqueta_f} en patología isquémica, vigila mareos, hipotensión o cefalea al inicio y el seguimiento si hay infarto o insuficiencia cardíaca recientes.{nota}"
+
+        if "furosemida" in f_low:
+            if es_angina_o_ci:
+                return f"Con {etiqueta_f}, evita bajadas bruscas de tensión o deshidratación que comprometan el riego coronario.{nota}"
+            if es_diabetes:
+                return f"Vigila hidratación, electrolitos y control glucémico con {etiqueta_f}, adaptando líquidos y sal según indicación médica.{nota}"
+            if es_hiperuricemia:
+                return f"{etiqueta_f.capitalize()} puede elevar el ácido úrico; pregunta si el paciente tiene antecedentes de gota o molestias articulares.{nota}"
+            if es_dislipemia:
+                return f"En dislipemia con {etiqueta_f}, conviene revisar el control metabólico general y confirmar que no haya deterioro renal asociado.{nota}"
+
+        if "metamizol" in f_low and es_angina_o_ci:
+            return f"Con {etiqueta_f} en enfermedad coronaria o angina, vigila posibles bajadas de tensión o inestabilidad circulatoria y el estado renal/hepático.{nota}"
+
+        if "alendronico" in f_low:
+            if es_dolor:
+                return f"Comprueba que {etiqueta_f} se toma en ayunas con un vaso lleno de agua y sin tumbarse después; si hay ardor, dolor al tragar o dolor torácico, consulta al médico.{nota}"
+            if es_diabetes:
+                return f"Mantén la pauta de toma esofágica correcta de {etiqueta_f} y revisa si hay molestias digestivas o cambios en el control glucémico.{nota}"
+
+        if "alipza" in f_low and es_dolor:
+            return f"Si el dolor que aparece con {etiqueta_f} es muscular, debilidad o calambres (sobre todo con fiebre o malestar), conviene valorar niveles de CPK y consultar.{nota}"
+
+        if "trajenta" in f_low:
+            if es_diabetes:
+                return f"Con {etiqueta_f}, revisa el control glucémico —especialmente si hay cirugía o cuadros agudos— y recuerda que no sustituye a la insulina en diabetes tipo 1.{nota}"
+            if es_dolor:
+                return f"Si el dolor con {etiqueta_f} es abdominal intenso y persistente (a veces hacia la espalda), conviene descartar pancreatitis y consultar al médico.{nota}"
+
+        if "eliquis" in f_low:
+            if es_cirugia:
+                return f"Ante cirugía con {etiqueta_f}, debe planificarse con el médico la pausa previa (24–48 h según sangrado del procedimiento) y la reanudación.{nota}"
+            if es_hta:
+                return f"Mantener bien controlada la presión arterial con {etiqueta_f} es clave para reducir el riesgo de sangrado; vigila hematomas o sangrados.{nota}"
+
+        if "citalopram" in f_low:
+            if es_diabetes:
+                return f"Con {etiqueta_f} en diabetes, vigila fluctuaciones de glucemia (hipo o hiperglucemia) al iniciar o cambiar dosis.{nota}"
+            if es_angina_o_ci:
+                return f"En cardiopatía isquémica con {etiqueta_f}, ten en cuenta el riesgo de prolongación del QT y vigila palpitaciones, mareos o síntomas cardíacos.{nota}"
 
         if es_hta:
-            if any(k in f"{f_low} {c_low}" for k in ["apixaban", "eliquis", "rivaroxaban", "xarelto", "dabigatran", "pradaxa", "sintrom", "acenocumarol", "aldocumar", "warfarina", "anticoagulante"]):
-                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-                return (
-                    f"Con {etiqueta_f} en un paciente con {motivo_txt}, la precaución no se debe a un efecto antihipertensivo directo del anticoagulante, "
-                    f"sino a que una hipertensión mal controlada incrementa el riesgo de sangrado.{nota} "
-                    f"Conviene confirmar si el paciente mantiene controlada su presión arterial y vigilar signos de sangrado o hematomas."
-                )
-            if any(k in f"{f_low} {c_low}" for k in ["celecoxib", "aine", "cox-2", "antiinflamatorio"]):
-                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-                return (
-                    f"Al dispensar {etiqueta_f} en {motivo_txt}, conviene tener precaución porque los antiinflamatorios pueden favorecer "
-                    f"retención hidrosalina y elevar o descompensar las cifras de presión arterial.{nota} "
-                    f"Es útil comprobar si toma antihipertensivos y preguntar si nota subidas de tensión, cefalea o hinchazón."
-                )
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"En {motivo_txt}, la precaución con {etiqueta_f} se centra en comprobar cómo responde la presión arterial al inicio o ajuste "
-                f"del tratamiento y en evitar descensos tensionales bruscos.{nota} "
-                f"Conviene revisar si hay mareos o cansancio y comprobar que no se dupliquen fármacos que bajen la tensión."
-            )
+            return f"Revisa el control de la presión arterial y la tolerancia a {etiqueta_f}, vigilando mareos, cansancio o subidas tensionales.{nota}"
 
-        if es_cv:
-            if "ictus" in m_low or "cerebrovascular" in m_low or "acv" in m_low:
-                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-                return (
-                    f"Ante {motivo_txt} con {etiqueta_f}, la precaución se orienta a valorar el contexto neurológico y vascular del paciente "
-                    f"y el momento evolutivo del episodio.{nota} "
-                    f"Conviene confirmar estabilidad clínica, ausencia de síntomas neurológicos nuevos o de alarma y validar con el médico si hay dudas."
-                )
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"Ante {motivo_txt} con {etiqueta_f}, conviene revisar la estabilidad cardiovascular y hemodinámica del paciente "
-                f"así como la tolerancia a la pauta actual.{nota} "
-                f"Si aparecen dolor torácico, disnea, mareo intenso o empeoramiento, procede consultar con el médico."
-            )
-
-        if any(k in m_low for k in ["renal", "rinon", "creatinina", "aclaramiento", "dialisis"]):
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"Ante {motivo_txt} con {etiqueta_f}, conviene tener precaución porque la función renal influye en la eliminación "
-                f"o en la sensibilidad del riñón al tratamiento.{nota} "
-                f"Es recomendable verificar ajuste de dosis, evitar asociaciones nefrotóxicas y vigilar edemas o cambios urinarios."
-            )
-
-        if any(k in m_low for k in ["hepatic", "higado", "cirrosis", "transaminas"]):
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"En {motivo_txt}, el uso de {etiqueta_f} requiere revisar el metabolismo o la tolerancia hepática del paciente.{nota} "
-                f"Conviene confirmar adecuación de dosis y consultar con el médico si hay signos de intolerancia."
-            )
-
-        if any(k in m_low for k in ["embarazo", "gestacion"]):
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"Durante el embarazo, {etiqueta_f} requiere precaución y confirmación médica por su posible impacto en la gestación.{nota} "
-                f"Conviene verificar si el embarazo está confirmado y revisar pauta o alternativas con el médico."
-            )
-
-        if "lactancia" in m_low:
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"Durante la lactancia, conviene valorar la precaución con {etiqueta_f} atendiendo a la edad del lactante y al posible paso a leche materna.{nota} "
-                f"Si el paciente o la madre refieren dudas o síntomas en el bebé, procede consultar."
-            )
-
-        if any(k in m_low for k in ["ulcera", "hemorrag", "sangr", "gastrointestinal", "digestiv"]):
-            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-            return (
-                f"Ante {motivo_txt} con {etiqueta_f}, conviene vigilar la tolerancia digestiva y el riesgo de irritación o sangrado.{nota} "
-                f"Es útil preguntar por molestias gastrointestinales, fármacos gastrolesivos asociados y signos de alarma."
-            )
-
-        nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-        return (
-            f"Ante {motivo_txt} con {etiqueta_f}, conviene revisar si el problema de salud está controlado y si el paciente presenta síntomas nuevos.{nota} "
-            f"Si hay dudas clínicas o empeoramiento, es recomendable consultar con el médico."
-        )
+        return f"Valora el estado actual del paciente respecto a {motivo_txt} y si hay síntomas nuevos o dudas con {etiqueta_f}.{nota}"
 
     if tipo == "Reacción adversa":
-        es_grave_ram = any(
+        es_critica_ram = any(
             k in f"{m_low} {c_low}"
-            for k in ["mortal", "anafilax", "angioedema", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "shock"]
+            for k in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
         )
-        nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
-        if es_grave_ram:
+        if es_critica_ram:
             return (
-                f"Esta alerta señala un posible evento adverso grave descrito con {etiqueta_f} ({motivo_txt}).{nota} "
-                f"No implica que ocurra en el paciente, pero si aparecen síntomas compatibles o empeoramiento agudo conviene consultar o derivar de inmediato al médico."
+                f"Precaución alta con {etiqueta_f} ({motivo_txt}): si aparecen síntomas compatibles o empeoramiento agudo, consultar o derivar de inmediato.{nota}"
             )
-        return (
-            f"Esta alerta indica que {motivo_txt} figura entre las reacciones adversas descritas para {etiqueta_f}.{nota} "
-            f"En mostrador es un aviso de seguimiento: conviene comprobar si el paciente presenta molestias o cambios recientes "
-            f"y valorar consulta médica solo si refiere clínica compatible o persistente."
-        )
+        return frase_ram_directa(etiqueta_f, motivo_txt, m_low, f_low, c_low)
 
     bloques_imp = re.findall(
         r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
@@ -792,7 +856,10 @@ def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
         return "Media"
 
     if tipo == "Reacción adversa":
-        if any(p in c_low for p in ["mortal", "anafilax", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "shock"]):
+        if any(
+            p in c_low
+            for p in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
+        ):
             return "Importante"
         return "Media"
 
@@ -1005,309 +1072,4 @@ def borrar_de_tanda(tid: str, indices: list[int]):
             rest = t["df"].reset_index(drop=True).drop(index=indices).reset_index(drop=True)
             t["df"] = rest
             if st.session_state.tanda_activa == tid:
-                st.session_state.df_alertas = rest.copy()
-            guardar_tandas_disco(st.session_state.tandas)
-            break
-
-
-def borrar_activas(indices: list[int]):
-    if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
-        return
-    rest = st.session_state.df_alertas.reset_index(drop=True).drop(index=indices).reset_index(drop=True)
-    st.session_state.df_alertas = rest
-    if st.session_state.tanda_activa:
-        for t in st.session_state.tandas:
-            if t["id"] == st.session_state.tanda_activa:
-                t["df"] = rest.copy()
-                guardar_tandas_disco(st.session_state.tandas)
-                break
-
-
-def asegurar_datos(raw: str) -> bool:
-    if raw.strip():
-        bloques = extraer_bloques(raw)
-        if not bloques:
-            st.error("No se han podido separar las alertas. Revisa los encabezados de NODOFARMA.")
-            return False
-        st.session_state.df_alertas = pd.DataFrame([analizar_bloque(tp, bt) for tp, bt in bloques]).reset_index(drop=True)
-        st.session_state.tanda_activa = None
-        return True
-    if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
-        st.warning("Primero pega y analiza alertas o carga un CSV.")
-        return False
-    return True
-
-
-def limpiar():
-    st.session_state.texto_raw = ""
-    st.session_state.df_alertas = None
-    st.session_state.tanda_activa = None
-    st.session_state.vista = "alertas"
-    st.session_state.filtro_grado = "Todas"
-
-
-c_top1, c_top2 = st.columns([4.2, 1.3])
-with c_top1:
-    st.title("💊 Analizador de Alertas NODOFARMA")
-    st.caption(f"Sesión: **{sesion['nombre']}** ({'Administración' if es_admin else 'Farmacia'})")
-with c_top2:
-    if st.button("Cerrar sesión", use_container_width=True):
-        st.session_state.sesion = None
-        st.session_state.df_alertas = None
-        st.session_state.tanda_activa = None
-        st.rerun()
-
-if es_admin:
-    with st.expander("📊 Resumen por farmacia (44001–44107) y fechas de registro", expanded=False):
-        filas_res = []
-        for cod, nom in FARMACIAS_44001_44107.items():
-            tf = [t for t in st.session_state.tandas if t["propietario"] == cod]
-            filas_res.append(
-                {
-                    "Código": cod,
-                    "Farmacia": nom,
-                    "Tandas guardadas": len(tf),
-                    "Alertas guardadas": sum(len(t["df"]) for t in tf),
-                    "Último registro": max((t.get("fecha_hora", "") for t in tf), default="Sin registros"),
-                }
-            )
-        df_res = pd.DataFrame(filas_res)
-        if st.checkbox("Mostrar solo farmacias con tandas guardadas", value=False, key="chk_res_admin"):
-            df_res = df_res[df_res["Tandas guardadas"] > 0]
-        st.dataframe(df_res, use_container_width=True, hide_index=True)
-
-with st.expander("💾 Tandas guardadas y cargar CSV", expanded=False):
-    col_h, col_u = st.columns([1.5, 1.3])
-    with col_h:
-        vis = tandas_visibles()
-        if es_admin and vis:
-            opts_u = ["Todos"] + sorted({t["nombre_propietario"] for t in vis})
-            sel_u = st.selectbox("Filtrar por usuario:", opts_u, key="filt_u_adm")
-            if sel_u != "Todos":
-                vis = [t for t in vis if t["nombre_propietario"] == sel_u]
-        if vis:
-            mapa_t = {etiqueta_tanda(t): t for t in vis}
-            etqs = list(mapa_t.keys())
-            idx_d = 0
-            if st.session_state.tanda_activa:
-                for i_e, e_txt in enumerate(etqs):
-                    if mapa_t[e_txt]["id"] == st.session_state.tanda_activa:
-                        idx_d = i_e
-                        break
-            sel_t_etq = st.selectbox("Tandas guardadas:", etqs, index=idx_d, key="sel_t_hist")
-            t_sel = mapa_t[sel_t_etq]
-            b1, b2 = st.columns([1.2, 1.0])
-            with b1:
-                if st.button("Abrir tanda", key="btn_open_t"):
-                    st.session_state.tanda_activa = t_sel["id"]
-                    st.session_state.df_alertas = t_sel["df"].copy().reset_index(drop=True)
-                    st.session_state.vista = "alertas"
-                    st.rerun()
-            with b2:
-                if st.button("Borrar tanda", key="btn_del_t"):
-                    st.session_state.tandas = [t for t in st.session_state.tandas if t["id"] != t_sel["id"]]
-                    if st.session_state.tanda_activa == t_sel["id"]:
-                        st.session_state.tanda_activa = None
-                    guardar_tandas_disco(st.session_state.tandas)
-                    st.rerun()
-
-            df_ts = t_sel["df"].reset_index(drop=True)
-            st.caption(f"Registrada: {t_sel.get('fecha_hora', '')}")
-            if not df_ts.empty:
-                mapa_al_t = {
-                    f"#{i + 1} · [{r['Tipo de alerta']}] {r['Fármacos implicados']} — {r['Motivo']} ({r['Grado']})": i
-                    for i, r in df_ts.iterrows()
-                }
-                sel_al_t = st.multiselect("Borrar alertas de esta tanda:", list(mapa_al_t.keys()), key=f"ms_t_{t_sel['id']}")
-                if st.button("🗑️ Borrar alertas seleccionadas de la tanda", key="btn_del_al_t"):
-                    if sel_al_t:
-                        borrar_de_tanda(t_sel["id"], [mapa_al_t[x] for x in sel_al_t])
-                        st.rerun()
-        else:
-            st.caption("No hay tandas guardadas.")
-
-    with col_u:
-        up_csv = st.file_uploader("Cargar CSV guardado:", type=["csv"], key="up_csv_file")
-        if up_csv is not None:
-            try:
-                df_c = pd.read_csv(up_csv, sep=";")
-                req = {"Tipo de alerta", "Fármacos implicados", "Motivo", "Grado", "Resumen del motivo"}
-                if req.issubset(set(df_c.columns)):
-                    if "Derivación al médico" not in df_c.columns:
-                        df_c["Derivación al médico"] = df_c.apply(
-                            lambda r: derivacion_fila(r["Tipo de alerta"], r["Grado"], r["Motivo"], r["Resumen del motivo"]),
-                            axis=1,
-                        )
-                    st.session_state.df_alertas = df_c.reset_index(drop=True)
-                    st.session_state.tanda_activa = None
-                    st.session_state.vista = "alertas"
-                else:
-                    st.error("El CSV no tiene las columnas esperadas.")
-            except Exception as exc:
-                st.error(f"Error al leer el CSV: {exc}")
-
-texto_inp = st.text_area(
-    "Pega aquí el texto de las alertas:",
-    height=220,
-    key="texto_raw",
-    placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
-)
-
-c1, c2, c3, c4, _ = st.columns([1.3, 1.3, 1.5, 1.0, 0.9])
-with c1:
-    go_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
-with c2:
-    go_prm = st.button("PRM y RNM", use_container_width=True)
-with c3:
-    go_der = st.button("Derivación (principales)", use_container_width=True)
-with c4:
-    st.button("Limpiar", on_click=limpiar, use_container_width=True)
-
-if go_analizar:
-    if not texto_inp.strip():
-        st.warning("Pega al menos una alerta antes de analizar.")
-    else:
-        bloques = extraer_bloques(texto_inp)
-        if not bloques:
-            st.error("No se han podido separar las alertas. Revisa los encabezados de NODOFARMA.")
-        else:
-            st.session_state.df_alertas = pd.DataFrame([analizar_bloque(tp, bt) for tp, bt in bloques]).reset_index(drop=True)
-            st.session_state.tanda_activa = None
-            st.session_state.vista = "alertas"
-
-if go_prm and asegurar_datos(texto_inp):
-    st.session_state.vista = "prm_rnm"
-
-if go_der and asegurar_datos(texto_inp):
-    st.session_state.vista = "derivacion"
-
-df = st.session_state.df_alertas
-
-if df is not None and not df.empty:
-    if st.session_state.vista == "prm_rnm":
-        st.markdown("---")
-        st.subheader("📋 PRM y RNM")
-        if st.button("⬅️ Volver a las alertas"):
-            st.session_state.vista = "alertas"
-            st.rerun()
-        prm_list, rnm_list = [], []
-        for _, fila in df.iterrows():
-            cat, det, acc = clasificar_prm_rnm(fila)
-            item = {
-                "cat": cat,
-                "tipo": str(fila["Tipo de alerta"]),
-                "farmacos": str(fila["Fármacos implicados"]),
-                "motivo": str(fila["Motivo"]),
-                "grado": str(fila["Grado"]),
-                "det": det,
-                "acc": acc,
-            }
-            (prm_list if cat.startswith("PRM") else rnm_list).append(item)
-        with st.expander(f"PRM ({len(prm_list)})", expanded=True):
-            for it in prm_list:
-                st.markdown(
-                    f'<div class="tarjeta-prmrnm"><div><strong>{html.escape(it["cat"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>'
-                    f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
-                    f'<div><strong>Detalle:</strong> {html.escape(it["det"])}</div>'
-                    f'<div><small><strong>Revisión sugerida:</strong> {html.escape(it["acc"])}</small></div></div>',
-                    unsafe_allow_html=True,
-                )
-        with st.expander(f"RNM ({len(rnm_list)})", expanded=True):
-            for it in rnm_list:
-                st.markdown(
-                    f'<div class="tarjeta-prmrnm"><div><strong>{html.escape(it["cat"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>'
-                    f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
-                    f'<div><strong>Detalle:</strong> {html.escape(it["det"])}</div>'
-                    f'<div><small><strong>Revisión sugerida:</strong> {html.escape(it["acc"])}</small></div></div>',
-                    unsafe_allow_html=True,
-                )
-
-    elif st.session_state.vista == "derivacion":
-        st.markdown("---")
-        st.subheader("🚨 Principales para derivación (mucha importancia)")
-        if st.button("⬅️ Volver a las alertas"):
-            st.session_state.vista = "alertas"
-            st.rerun()
-        prio_items = []
-        for _, fila in df.iterrows():
-            ok, ori = es_mucha_importancia(fila)
-            if ok:
-                prio_items.append(
-                    {
-                        "tipo": str(fila["Tipo de alerta"]),
-                        "farmacos": str(fila["Fármacos implicados"]),
-                        "motivo": str(fila["Motivo"]),
-                        "grado": str(fila["Grado"]),
-                        "resumen": str(fila["Resumen del motivo"]),
-                        "ori": ori,
-                    }
-                )
-        if prio_items:
-            for it in prio_items:
-                st.markdown(
-                    f'<div class="tarjeta-derivacion"><div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em></div>'
-                    f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
-                    f'<div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>'
-                    f'<div><small>{html.escape(it["ori"])}</small></div></div>',
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
-
-    else:
-        st.success(f"Alertas generadas: **{len(df)}**")
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("Total alertas", len(df))
-        m2.metric("Importante", int((df["Grado"] == "Importante").sum()))
-        m3.metric("Media", int((df["Grado"] == "Media").sum()))
-        m4.metric("Leve", int((df["Grado"] == "Leve").sum()))
-        m5.metric("Sin importancia", int((df["Grado"] == "Sin importancia").sum()))
-
-        st.selectbox("Filtrar por grado:", ["Todas", "Importante", "Media", "Leve", "Sin importancia"], key="filtro_grado")
-        df_f = df if st.session_state.filtro_grado == "Todas" else df[df["Grado"] == st.session_state.filtro_grado]
-
-        st.markdown(
-            '<div class="leyenda-container"><strong>Leyenda de colores:</strong>'
-            '<span><span class="caja-color" style="background-color: #FADBD8;"></span>Importante</span>'
-            '<span><span class="caja-color" style="background-color: #FCF3CF;"></span>Media</span>'
-            '<span><span class="caja-color" style="background-color: #EBF5FB;"></span>Leve</span>'
-            '<span><span class="caja-color" style="background-color: #D4EFDF;"></span>Sin importancia</span></div>',
-            unsafe_allow_html=True,
-        )
-
-        if df_f.empty:
-            st.info(f"No hay alertas con grado '{st.session_state.filtro_grado}'.")
-        else:
-            tipos_p = [t for t in ORDEN_TIPOS if (df_f["Tipo de alerta"] == t).any()]
-            otros_t = [t for t in df_f["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
-            for tg in tipos_p + otros_t:
-                sub = df_f[df_f["Tipo de alerta"] == tg]
-                with st.expander(f"{tg} ({len(sub)})", expanded=True):
-                    st.markdown(renderizar_tabla(sub), unsafe_allow_html=True)
-
-        with st.expander("🗑️ Borrar alertas de la tanda actual", expanded=False):
-            mapa_act = {
-                f"#{i + 1} · [{r['Tipo de alerta']}] {r['Fármacos implicados']} — {r['Motivo']} ({r['Grado']})": i
-                for i, r in df.reset_index(drop=True).iterrows()
-            }
-            sel_del = st.multiselect("Selecciona alertas a eliminar:", list(mapa_act.keys()), key="ms_del_act")
-            if st.button("🗑️ Eliminar seleccionadas", key="btn_del_act"):
-                if sel_del:
-                    borrar_activas([mapa_act[x] for x in sel_del])
-                    st.rerun()
-
-        g1, g2, g3, _ = st.columns([1.8, 1.2, 1.5, 1.5])
-        with g1:
-            nom_t = st.text_input("Nombre de la tanda:", placeholder="Ej. Mostrador mañana...", label_visibility="collapsed", key="nom_t_inp")
-        with g2:
-            if st.button("💾 Guardar tanda", use_container_width=True):
-                guardar_tanda(df, nom_t)
-                st.toast("Tanda guardada.")
-        with g3:
-            st.download_button(
-                label="📥 Descargar CSV",
-                data=df.to_csv(index=False, sep=";").encode("utf-8-sig"),
-                file_name="alertas_nodofarma.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
+                st.session_state
