@@ -1001,32 +1001,33 @@ def renderizar_app():
                 margin-bottom: 10px;
                 color: #1f2937;
             }
-            .btn-prm-azul [data-testid="stButton"] > button,
-            .btn-prm-azul .stButton > button,
-            .btn-prm-azul button {
+            [data-testid="stHorizontalBlock"] button {
+                white-space: nowrap !important;
+            }
+            [data-testid="stHorizontalBlock"] > div:nth-child(2) button,
+            [data-testid="stHorizontalBlock"] > div:nth-child(2) [data-testid="stBaseButton-secondary"] {
                 background-color: #1F618D !important;
+                background: #1F618D !important;
                 color: #FFFFFF !important;
                 border: 1px solid #154360 !important;
                 font-weight: 600 !important;
             }
-            .btn-prm-azul [data-testid="stButton"] > button:hover,
-            .btn-prm-azul .stButton > button:hover,
-            .btn-prm-azul button:hover {
+            [data-testid="stHorizontalBlock"] > div:nth-child(2) button:hover {
                 background-color: #154360 !important;
+                background: #154360 !important;
                 color: #FFFFFF !important;
             }
-            .btn-der-verde [data-testid="stButton"] > button,
-            .btn-der-verde .stButton > button,
-            .btn-der-verde button {
+            [data-testid="stHorizontalBlock"] > div:nth-child(3) button,
+            [data-testid="stHorizontalBlock"] > div:nth-child(3) [data-testid="stBaseButton-secondary"] {
                 background-color: #1E8449 !important;
+                background: #1E8449 !important;
                 color: #FFFFFF !important;
                 border: 1px solid #145A32 !important;
                 font-weight: 600 !important;
             }
-            .btn-der-verde [data-testid="stButton"] > button:hover,
-            .btn-der-verde .stButton > button:hover,
-            .btn-der-verde button:hover {
+            [data-testid="stHorizontalBlock"] > div:nth-child(3) button:hover {
                 background-color: #145A32 !important;
+                background: #145A32 !important;
                 color: #FFFFFF !important;
             }
         </style>
@@ -1222,17 +1223,13 @@ def renderizar_app():
         placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
     )
 
-    c1, c2, c3, c4, _ = st.columns([1.3, 1.3, 1.6, 1.0, 0.8])
+    c1, c2, c3, c4, _ = st.columns([1.4, 1.3, 1.8, 1.1, 2.4])
     with c1:
         go_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
     with c2:
-        st.markdown('<div class="btn-prm-azul">', unsafe_allow_html=True)
         go_prm = st.button("PRM y RNM", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
     with c3:
-        st.markdown('<div class="btn-der-verde">', unsafe_allow_html=True)
         go_der = st.button("Derivación (principales)", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
     with c4:
         st.button("Limpiar", on_click=limpiar, use_container_width=True)
 
