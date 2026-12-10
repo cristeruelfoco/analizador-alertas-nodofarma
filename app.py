@@ -127,6 +127,17 @@ FARMACIAS_44001_44107 = {
     "PRUEBA": "FARMACIA DE PRUEBA",
 }
 
+PRINCIPIOS_CONOCIDOS = {
+    "eliquis": "apixabán (anticoagulante oral)",
+    "apixaban": "apixabán (anticoagulante oral)",
+    "celecoxib": "celecoxib (antiinflamatorio inhibidor de la COX-2)",
+    "xarelto": "rivaroxabán (anticoagulante oral)",
+    "pradaxa": "dabigatrán (anticoagulante oral)",
+    "sintrom": "acenocumarol (anticoagulante dicumarínico)",
+    "aldocumar": "warfarina (anticoagulante dicumarínico)",
+    "valsartan": "valsartán (antagonista de los receptores de angiotensina II, ARA-II)",
+}
+
 
 def leer_secreto(clave: str, defecto: str = "") -> str:
     try:
@@ -492,70 +503,147 @@ def sintetizar_con_motivo(seccion_limpia: str, motivo: str) -> str:
     return texto_util[0].upper() + texto_util[1:] + "."
 
 
+def detectar_etiqueta_farmaco(farmacos: str, cuerpo_norm: str) -> str:
+    f_norm = sin_tildes(farmacos or "")
+    for clave, desc in PRINCIPIOS_CONOCIDOS.items():
+        if clave in f_norm or clave in cuerpo_norm:
+            return desc
+    nombre_corto = (farmacos.split(" + ")[0].strip() if farmacos else "").strip()
+    return nombre_corto if nombre_corto else "este medicamento"
+
+
 def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> str:
     cuerpo_limpio = limpiar_ruido(cuerpo)
+    cuerpo_sin_corchetes = re.sub(r"\[([^\]]+)\]", r"\1", cuerpo_limpio).strip()
+    c_low = sin_tildes(cuerpo_sin_corchetes)
     m_low = sin_tildes(motivo or "")
-    c_low = sin_tildes(cuerpo_limpio)
-    f_low = sin_tildes(farmacos or "")
-    farmaco_corto = (farmacos.split(" + ")[0].strip() if farmacos else "").strip()
-    nombre_f = farmaco_corto if farmaco_corto else "este medicamento"
+    etiqueta_f = detectar_etiqueta_farmaco(farmacos, c_low)
+    motivo_limpio = (motivo or "").strip()
+    tiene_motivo = bool(motivo_limpio and m_low not in {"no especificado", "revisar detalle de la alerta"})
+    motivo_txt = motivo_limpio.lower() if tiene_motivo else "la condición clínica indicada"
 
     if tipo == "Contraindicación":
-        claves_cv = [
-            "infarto", "miocardio", "isquem", "coronar", "cardiopatia",
-            "arteriopatia", "ictus", "acv", "cerebrovascular", "insuficiencia cardiaca", "tromb",
-        ]
-        if any(k in m_low for k in claves_cv):
-            if "cox-2" in c_low or "celecoxib" in f_low or "aine" in c_low or "antiinflamatorio" in c_low:
-                return (
-                    f"El fármaco ({nombre_f}) está contraindicado en este contexto cardiovascular por el antecedente de "
-                    f"{motivo.lower()}, ya que puede favorecer eventos trombóticos o cardiovasculares graves y descompensación clínica."
-                )
+        claves_adv = []
+        if any(k in c_low for k in ["hipersensib", "alerg"]):
+            claves_adv.append("alergia o hipersensibilidad al principio activo o a sus componentes")
+        if any(k in c_low for k in ["hemorragia activa", "sangrado activo", "hemorragia clinicamente"]):
+            claves_adv.append("sangrado activo clínicamente relevante")
+        if any(k in c_low for k in ["lesion", "condicion", "riesgo de hemorragia grave", "riesgo de sangrado"]):
+            claves_adv.append("lesiones o condiciones con alto riesgo de hemorragia grave")
+        if any(k in c_low for k in ["anticoagulante", "antiagregante", "fibrinolit", "aine"]):
+            claves_adv.append("uso concomitante con otros anticoagulantes o fármacos que aumenten el sangrado")
+        if any(k in c_low for k in ["hepatica", "higado", "coagulopatia", "cirrosis"]):
+            claves_adv.append("enfermedad hepática asociada a coagulopatía o riesgo relevante de sangrado")
+        if any(k in c_low for k in ["renal", "aclaramiento", "creatinina", "dialisis"]):
+            claves_adv.append("limitación o contraindicación por función renal")
+        if any(k in c_low for k in ["embarazo", "gestacion", "teratogen"]):
+            claves_adv.append("embarazo")
+        if "lactancia" in c_low:
+            claves_adv.append("lactancia")
+        if any(k in c_low for k in ["trombo", "isquem", "infarto", "miocardio", "ictus", "cerebrovascular"]):
+            claves_adv.append("antecedentes o riesgo trombótico/isquémico")
+
+        if not claves_adv and tiene_motivo:
+            claves_adv.append(motivo_txt)
+
+        if claves_adv:
+            if len(claves_adv) == 1:
+                enum_txt = claves_adv[0]
+            else:
+                enum_txt = ", ".join(claves_adv[:-1]) + " o " + claves_adv[-1]
+
+            contexto_motivo = f" ante el motivo registrado ({motivo_limpio})" if tiene_motivo else ""
             return (
-                f"El uso de {nombre_f} está contraindicado ante {motivo.lower()} por su impacto clínico y riesgo "
-                f"de complicaciones cardiovasculares o trombóticas."
+                f"Esta alerta corresponde a las contraindicaciones asociadas a {etiqueta_f}{contexto_motivo}. "
+                f"En resumen, el texto advierte de que no debe administrarse si el paciente presenta {enum_txt}, "
+                f"por lo que conviene revisar el contexto clínico del paciente antes de dispensar."
             )
 
-        if any(k in m_low for k in ["renal", "rinon", "creatinina", "aclaramiento"]):
+    if tipo == "Precaución":
+        if any(k in m_low for k in ["hipertension", "tension arterial", "presion arterial"]):
             return (
-                f"El uso de {nombre_f} está contraindicado en esta situación renal ({motivo.lower()}) "
-                f"por riesgo de acumulación del fármaco o empeoramiento de la función renal."
+                f"Hay que tener precaución con {etiqueta_f} en pacientes con {motivo_txt} porque la respuesta tensional y la tolerancia "
+                f"pueden variar según el tratamiento de base y el estado general del paciente. "
+                f"Conviene confirmar si la presión arterial está bien controlada y si aparecen mareos, cansancio o hipotensión. "
+                f"También es útil revisar que no se dupliquen antihipertensivos ni se asocie de forma habitual con AINE u otros fármacos que alteren la presión."
+            )
+
+        if any(k in m_low for k in ["renal", "rinon", "creatinina", "aclaramiento", "dialisis"]):
+            return (
+                f"Se requiere precaución con {etiqueta_f} ante {motivo_txt} porque una menor eliminación o sensibilidad renal "
+                f"puede modificar la exposición al fármaco o repercutir sobre la función del riñón. "
+                f"Conviene comprobar si la pauta o dosis se ajusta a la situación renal actual y si existen fármacos concomitantes nefrotóxicos. "
+                f"Si el paciente refiere edemas, cambios en la diuresis o malestar general, conviene valorar seguimiento médico."
             )
 
         if any(k in m_low for k in ["hepatic", "higado", "cirrosis", "transaminas"]):
             return (
-                f"El uso de {nombre_f} está contraindicado en este cuadro hepático ({motivo.lower()}) "
-                f"por alteración del metabolismo o mayor riesgo de toxicidad hepática."
+                f"Conviene extremar la precaución con {etiqueta_f} en {motivo_txt} ya que la función hepática condiciona "
+                f"el metabolismo o la respuesta clínica del medicamento. "
+                f"Es importante verificar que la dosis es adecuada para el estado del hígado y evitar asociaciones que sobrecarguen la función hepática. "
+                f"Ante signos de intolerancia o empeoramiento clínico, se debe consultar con el médico."
+            )
+
+        if any(k in m_low for k in ["infarto", "miocardio", "isquem", "coronar", "cardiopatia", "arteriopatia", "ictus", "acv", "cerebrovascular", "insuficiencia cardiaca", "tromb"]):
+            return (
+                f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} porque el antecedente o cuadro cardiovascular "
+                f"exige vigilar el equilibrio hemodinámico, trombótico o sintomático del paciente. "
+                f"Conviene comprobar si el paciente mantiene estabilidad clínica y no presenta síntomas de alarma como dolor torácico, disnea o déficit neurológico. "
+                f"Ante cualquier duda sobre su idoneidad actual, es prudente contrastarlo con el médico."
             )
 
         if any(k in m_low for k in ["embarazo", "gestacion"]):
-            return f"El uso de {nombre_f} está contraindicado durante el embarazo por posible riesgo fetal o teratogenicidad."
+            return (
+                f"El uso de {etiqueta_f} durante el embarazo requiere precaución y valoración médica individualizada por el posible impacto "
+                f"sobre la gestación o el desarrollo fetal. "
+                f"Conviene confirmar si el embarazo está confirmado o planificado y revisar si existen alternativas con mejor perfil en esta etapa. "
+                f"No debe mantenerse sin validación expresa del médico responsable."
+            )
 
         if "lactancia" in m_low:
             return (
-                f"El uso de {nombre_f} está contraindicado o desaconsejado durante la lactancia "
-                f"por posible paso a leche materna y efecto en el lactante."
+                f"Se debe tener precaución con {etiqueta_f} durante la lactancia para valorar si puede pasar a la leche materna "
+                f"y afectar al lactante. "
+                f"Conviene comprobar la edad del bebé, la frecuencia de las tomas y si se ha observado algún signo inusual en el lactante. "
+                f"Si hay dudas sobre su seguridad durante la lactancia, procede consultar con el médico o matrona."
             )
 
-        if any(k in m_low for k in ["hipersensib", "alerg"]):
+        if any(k in m_low for k in ["ulcera", "hemorrag", "sangr", "gastrointestinal", "digestiv"]):
             return (
-                f"Está contraindicado administrar {nombre_f} ante antecedente de alergia o hipersensibilidad "
-                f"al principio activo o a sus excipientes por riesgo de reacción alérgica."
+                f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} por el posible riesgo de irritación o sangrado "
+                f"a nivel gastrointestinal. "
+                f"Conviene preguntar al paciente si toma otros fármacos gastrolesivos o anticoagulantes y si ha notado molestias digestivas o signos de sangrado. "
+                f"Si aparecen síntomas digestivos relevantes, se debe consultar con el médico."
             )
 
-        if any(k in m_low for k in ["ulcera", "hemorrag", "sangr", "gastrointestinal"]):
+        return (
+            f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} porque este problema de salud puede influir "
+            f"en la seguridad o en la respuesta esperada del tratamiento. "
+            f"Conviene revisar la pauta actual del paciente, posibles interacciones y si existe algún síntoma nuevo o mal control. "
+            f"Ante cualquier signo clínico desfavorable o duda terapéutica, es recomendable consultar con el médico."
+        )
+
+    if tipo == "Reacción adversa":
+        es_grave_ram = any(
+            k in f"{m_low} {c_low}"
+            for k in ["mortal", "anafilax", "angioedema", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "hemorragia"]
+        )
+        if es_grave_ram:
             return (
-                f"El uso de {nombre_f} está contraindicado ante {motivo.lower()} "
-                f"por el riesgo de sangrado o complicación gastrointestinal."
+                f"Esta alerta recoge una posible reacción adversa asociada a {etiqueta_f} relacionada con {motivo_txt}. "
+                f"Aunque no ocurre en todos los pacientes, se trata de un efecto clínicamente relevante que requiere vigilancia activa de signos de alarma. "
+                f"Si el paciente presenta síntomas compatibles o empeoramiento agudo, debe suspenderse la toma y remitir de inmediato al médico."
             )
-
-        if motivo and motivo.lower() not in {"no especificado", "revisar detalle de la alerta"}:
-            return f"El uso de {nombre_f} está contraindicado en relación con {motivo.lower()} por motivos de seguridad clínica."
-        return f"El uso de {nombre_f} presenta una contraindicación clínica que conviene revisar antes de dispensar."
+        return (
+            f"Esta alerta advierte de una posible reacción adversa asociada a {etiqueta_f} consistente en {motivo_txt}. "
+            f"En mostrador conviene preguntar al paciente si ha notado este síntoma desde el inicio o cambio de dosis del tratamiento, "
+            f"ya que muchas reacciones leves suelen ser transitorias pero deben vigilarse. "
+            f"Si el síntoma resulta intenso, persistente o limita su vida diaria, es recomendable consultar con el médico."
+        )
 
     bloques_imp = re.findall(
         r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
-        cuerpo_limpio,
+        cuerpo_sin_corchetes,
         re.IGNORECASE,
     )
     if bloques_imp:
@@ -567,22 +655,28 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
 
     secciones = [
         re.sub(r"\[([^\]]+)\]", r"\1", s.strip(" .:-"))
-        for s in re.split(r"\s+-\s+", " " + cuerpo_limpio)
+        for s in re.split(r"\s+-\s+", " " + cuerpo_sin_corchetes)
         if s.strip()
     ]
-    if motivo and len(motivo) > 2:
+    if tiene_motivo:
         claves = [
             re.sub(r"[^a-z]", "", sin_tildes(p))
-            for p in motivo.split()
+            for p in motivo_limpio.split()
             if len(re.sub(r"[^a-z]", "", sin_tildes(p))) >= 4
         ]
         for clave in claves:
             for sec in secciones:
                 if clave and clave in sin_tildes(sec):
-                    return sintetizar_con_motivo(sec, motivo)
-    if secciones:
-        return sintetizar_con_motivo(secciones[0], motivo)
-    return f"Alerta de {tipo.lower()} por {motivo.lower()}."
+                    return sintetizar_con_motivo(sec, motivo_limpio)
+
+    if len(cuerpo_sin_corchetes) > 25:
+        resumen_texto = sintetizar_con_motivo(cuerpo_sin_corchetes, motivo_limpio)
+        return (
+            f"Esta alerta corresponde a {etiqueta_f} por {motivo_txt}. "
+            f"En resumen, {resumen_texto[0].lower() + resumen_texto[1:]}"
+        )
+
+    return f"Alerta de {tipo.lower()} por {motivo_txt}."
 
 
 def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
