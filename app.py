@@ -256,144 +256,6 @@ def autenticar(usuario_entrada: str, clave_entrada: str) -> dict | None:
     return None
 
 
-def exigir_login():
-    if "sesion" not in st.session_state or not isinstance(st.session_state.sesion, dict):
-        st.session_state.sesion = None
-
-    if st.session_state.sesion is None:
-        st.title("💊 Analizador de Alertas NODOFARMA")
-        st.subheader("Iniciar sesión")
-        with st.form("form_login", clear_on_submit=False):
-            u_inp = st.text_input("Usuario")
-            p_inp = st.text_input("Contraseña", type="password")
-            enviar = st.form_submit_button("Entrar")
-        if enviar:
-            datos_sesion = autenticar(u_inp, p_inp)
-            if datos_sesion:
-                st.session_state.sesion = datos_sesion
-                st.rerun()
-            else:
-                st.error("Usuario o contraseña incorrectos.")
-        st.stop()
-
-
-exigir_login()
-
-sesion = st.session_state.sesion
-es_admin = sesion.get("rol") == "admin"
-
-if "df_alertas" not in st.session_state:
-    st.session_state.df_alertas = None
-if "tandas" not in st.session_state or not isinstance(st.session_state.tandas, list):
-    st.session_state.tandas = cargar_tandas_disco()
-if "tanda_activa" not in st.session_state:
-    st.session_state.tanda_activa = None
-if "vista" not in st.session_state:
-    st.session_state.vista = "alertas"
-if "filtro_grado" not in st.session_state:
-    st.session_state.filtro_grado = "Todas"
-if "texto_raw" not in st.session_state:
-    st.session_state.texto_raw = ""
-
-st.markdown(
-    """
-    <style>
-        .tabla-nodofarma {
-            width: 100%;
-            border-collapse: collapse;
-            font-family: sans-serif;
-            font-size: 14px;
-            margin-top: 8px;
-            margin-bottom: 14px;
-        }
-        .tabla-nodofarma th {
-            background-color: #2c3e50;
-            color: white;
-            text-align: left;
-            padding: 10px 12px;
-            border: 1px solid #ddd;
-        }
-        .tabla-nodofarma td {
-            padding: 10px 12px;
-            border: 1px solid #ccc;
-            vertical-align: top;
-            white-space: normal !important;
-            text-overflow: clip !important;
-            overflow: visible !important;
-            overflow-wrap: break-word;
-            word-break: break-word;
-            color: #1f2937;
-        }
-        .derivacion-pequena {
-            font-size: 12px;
-            line-height: 1.35;
-            color: #374151;
-            display: block;
-        }
-        .fila-importante {
-            background-color: #FADBD8;
-        }
-        .fila-media {
-            background-color: #FCF3CF;
-        }
-        .fila-leve {
-            background-color: #EBF5FB;
-        }
-        .fila-sin-importancia {
-            background-color: #D4EFDF;
-        }
-        .leyenda-container {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 20px;
-            align-items: center;
-            margin-bottom: 12px;
-            padding: 10px 14px;
-            background-color: #f8f9fa;
-            border-radius: 6px;
-            border: 1px solid #e5e7eb;
-            font-size: 14px;
-        }
-        .caja-color {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            border-radius: 3px;
-            margin-right: 6px;
-            vertical-align: middle;
-            border: 1px solid #9ca3af;
-        }
-        .badge-farmaco {
-            display: inline-block;
-            padding: 2px 7px;
-            margin: 2px 2px;
-            border-radius: 5px;
-            font-size: 13px;
-            font-weight: 500;
-            border: 1px solid rgba(0, 0, 0, 0.14);
-            color: #111827;
-        }
-        .tarjeta-derivacion {
-            background-color: #EBF5FB;
-            border-left: 5px solid #2471A3;
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-bottom: 10px;
-            color: #1f2937;
-        }
-        .tarjeta-prmrnm {
-            background-color: #EAFAF1;
-            border-left: 5px solid #1E8449;
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-bottom: 10px;
-            color: #1f2937;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 PATRON_INICIO_ALERTA = re.compile(
     r"(?:^|\n)[ \t]*(?:image|img|icono|icon)?[ \t]*"
     r"(INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)",
@@ -690,4 +552,826 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
         es_dolor = "dolor" in m_low
         es_cirugia = "cirug" in m_low
         es_depresion = "depres" in m_low
-        es_dislipemia = "dislipem" in m
+        es_dislipemia = "dislipem" in m_low
+        es_hiperuricemia = "hiperuricem" in m_low
+
+        if "bisoprolol" in f_low:
+            if es_angina_o_ci:
+                return f"No conviene suspender {etiqueta_f} de forma brusca por riesgo de rebote o empeoramiento de la angina.{nota}"
+            if es_diabetes:
+                return f"Con {etiqueta_f} en diabetes, ten presente que puede enmascarar síntomas de hipoglucemia (como las palpitaciones), salvo el sudor.{nota}"
+            if es_cirugia:
+                return f"Si hay cirugía programada, la retirada o mantenimiento de {etiqueta_f} debe pautarse con el médico (habitualmente con margen previo si se interrumpe).{nota}"
+            if es_depresion:
+                return f"Conviene observar el estado anímico al iniciar o ajustar {etiqueta_f} y consultar si aparece decaimiento o empeoramiento.{nota}"
+
+        if "nitrofix" in f_low:
+            return f"Al usar {etiqueta_f} en patología isquémica, vigila mareos, hipotensión o cefalea al inicio y el seguimiento si hay infarto o insuficiencia cardíaca recientes.{nota}"
+
+        if "furosemida" in f_low:
+            if es_angina_o_ci:
+                return f"Con {etiqueta_f}, evita bajadas bruscas de tensión o deshidratación que comprometan el riego coronario.{nota}"
+            if es_diabetes:
+                return f"Vigila hidratación, electrolitos y control glucémico con {etiqueta_f}, adaptando líquidos y sal según indicación médica.{nota}"
+            if es_hiperuricemia:
+                return f"{etiqueta_f.capitalize()} puede elevar el ácido úrico; pregunta si el paciente tiene antecedentes de gota o molestias articulares.{nota}"
+            if es_dislipemia:
+                return f"En dislipemia con {etiqueta_f}, conviene revisar el control metabólico general y confirmar que no haya deterioro renal asociado.{nota}"
+
+        if "metamizol" in f_low and es_angina_o_ci:
+            return f"Con {etiqueta_f} en enfermedad coronaria o angina, vigila posibles bajadas de tensión o inestabilidad circulatoria y el estado renal/hepático.{nota}"
+
+        if "alendronico" in f_low:
+            if es_dolor:
+                return f"Comprueba que {etiqueta_f} se toma en ayunas con un vaso lleno de agua y sin tumbarse después; si hay ardor, dolor al tragar o dolor torácico, consulta al médico.{nota}"
+            if es_diabetes:
+                return f"Mantén la pauta de toma esofágica correcta de {etiqueta_f} y revisa si hay molestias digestivas o cambios en el control glucémico.{nota}"
+
+        if "alipza" in f_low and es_dolor:
+            return f"Si el dolor que aparece con {etiqueta_f} es muscular, debilidad o calambres (sobre todo con fiebre o malestar), conviene valorar niveles de CPK y consultar.{nota}"
+
+        if "trajenta" in f_low:
+            if es_diabetes:
+                return f"Con {etiqueta_f}, revisa el control glucémico —especialmente si hay cirugía o cuadros agudos— y recuerda que no sustituye a la insulina en diabetes tipo 1.{nota}"
+            if es_dolor:
+                return f"Si el dolor con {etiqueta_f} es abdominal intenso y persistente (a veces hacia la espalda), conviene descartar pancreatitis y consultar al médico.{nota}"
+
+        if "eliquis" in f_low:
+            if es_cirugia:
+                return f"Ante cirugía con {etiqueta_f}, debe planificarse con el médico la pausa previa (24–48 h según sangrado del procedimiento) y la reanudación.{nota}"
+            if es_hta:
+                return f"Mantener bien controlada la presión arterial con {etiqueta_f} es clave para reducir el riesgo de sangrado; vigila hematomas o sangrados.{nota}"
+
+        if "citalopram" in f_low:
+            if es_diabetes:
+                return f"Con {etiqueta_f} en diabetes, vigila fluctuaciones de glucemia (hipo o hiperglucemia) al iniciar o cambiar dosis.{nota}"
+            if es_angina_o_ci:
+                return f"En cardiopatía isquémica con {etiqueta_f}, ten en cuenta el riesgo de prolongación del QT y vigila palpitaciones, mareos o síntomas cardíacos.{nota}"
+
+        if es_hta:
+            return f"Revisa el control de la presión arterial y la tolerancia a {etiqueta_f}, vigilando mareos, cansancio o subidas tensionales.{nota}"
+
+        return f"Valora el estado actual del paciente respecto a {motivo_txt} y si hay síntomas nuevos o dudas con {etiqueta_f}.{nota}"
+
+    if tipo == "Reacción adversa":
+        es_critica_ram = any(
+            k in f"{m_low} {c_low}"
+            for k in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
+        )
+        if es_critica_ram:
+            return (
+                f"Precaución alta con {etiqueta_f} ({motivo_txt}): si aparecen síntomas compatibles o empeoramiento agudo, consultar o derivar de inmediato.{nota}"
+            )
+        return frase_ram_directa(etiqueta_f, motivo_txt, m_low, f_low, c_low)
+
+    bloques_imp = re.findall(
+        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
+        cuerpo_sin_corchetes,
+        re.IGNORECASE,
+    )
+    if bloques_imp:
+        elegido = bloques_imp[-1].strip(" .:-") if len(bloques_imp) > 1 else bloques_imp[0].strip(" .:-")
+        if len(bloques_imp) == 1:
+            elegido = re.split(r"(?<=[.!?])\s+", elegido)[0].strip(" .:-")
+        if elegido:
+            return elegido + ("." if not elegido.endswith(".") else "")
+
+    secciones = [
+        re.sub(r"\[([^\]]+)\]", r"\1", s.strip(" .:-"))
+        for s in re.split(r"\s+-\s+", " " + cuerpo_sin_corchetes)
+        if s.strip()
+    ]
+    if tiene_motivo:
+        claves = [
+            re.sub(r"[^a-z]", "", sin_tildes(p))
+            for p in motivo_limpio.split()
+            if len(re.sub(r"[^a-z]", "", sin_tildes(p))) >= 4
+        ]
+        for clave in claves:
+            for sec in secciones:
+                if clave and clave in sin_tildes(sec):
+                    return sintetizar_con_motivo(sec, motivo_limpio)
+
+    if len(cuerpo_sin_corchetes) > 25:
+        resumen_texto = sintetizar_con_motivo(cuerpo_sin_corchetes, motivo_limpio)
+        return (
+            f"Esta alerta corresponde a {etiqueta_f} por {motivo_txt}. "
+            f"En resumen, {resumen_texto[0].lower() + resumen_texto[1:]}"
+        )
+
+    return f"Alerta de {tipo.lower()} por {motivo_txt}."
+
+
+def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
+    m_low = sin_tildes(motivo)
+    c_low = sin_tildes(cuerpo)
+    todo_low = f"{m_low} {c_low}"
+
+    frases_habituales_seguras = [
+        "frecuentemente utilizada en clinica",
+        "frecuentemente utilizados en clinica",
+        "amplia experiencia clinica",
+        "bastante segura",
+        "bien tolerada",
+        "uso habitual",
+        "asociacion habitual",
+        "sin significacion clinica",
+        "poco significativo",
+        "riesgo bajo",
+    ]
+    if tipo in ["Interacción", "Precaución"] and any(f in todo_low for f in frases_habituales_seguras):
+        return "Sin importancia"
+
+    m_imp = re.search(
+        r"\bIMPORTANCIA\b\s*(.*?)(?=\s*\b(?:MECANISMO|EVIDENCIAS|REFERENCIAS)\b|$)",
+        c_low,
+    )
+    imp_txt = m_imp.group(1) if m_imp else ""
+
+    if imp_txt:
+        if any(p in imp_txt for p in ["sin significacion", "poco significativo", "minima", "baja"]):
+            return "Sin importancia"
+        if "leve" in imp_txt:
+            return "Leve"
+        if any(p in imp_txt for p in ["moderad", "media"]):
+            return "Media"
+        if any(p in imp_txt for p in ["muy grave", "mortal", "alta", "contraindicada"]):
+            return "Importante"
+
+    if tipo == "Contraindicación":
+        graves_ci = [
+            "hipersensibilidad", "alergia", "embarazo", "lactancia",
+            "hemorragia activa", "insuficiencia renal grave", "insuficiencia hepatica grave",
+            "anafilax", "angioedema", "ulcera peptica activa", "shock",
+        ]
+        if any(p in todo_low for p in graves_ci):
+            return "Importante"
+        return "Media"
+
+    if tipo == "Reacción adversa":
+        if any(
+            p in c_low
+            for p in ["anafilax", "shock anafilactico", "angioedema", "stevens-johnson", "necrolisis epidermica", "agranulocitosis", "rabdomiolisis"]
+        ):
+            return "Importante"
+        return "Media"
+
+    if tipo == "Interacción":
+        riesgos_graves = [
+            "riesgo de hemorragia grave", "hemorragia digestiva", "arritmia ventricular",
+            "torsades", "prolongacion del qt", "rabdomiolisis", "hiperpotasemia grave",
+            "depresion respiratoria", "sindrome serotoninergico", "toxicidad grave",
+            "contraindicada la asociacion",
+        ]
+        if any(p in todo_low for p in riesgos_graves):
+            return "Importante"
+        if any(p in c_low for p in ["relevancia leve", "importancia leve", "interaccion leve"]):
+            return "Leve"
+        return "Media"
+
+    if tipo == "Duplicidad":
+        return "Media"
+
+    if any(p in m_low for p in ["embarazo", "insuficiencia renal grave", "insuficiencia hepatica grave"]):
+        return "Importante"
+    if tipo == "Precaución":
+        return "Leve"
+    return "Media"
+
+
+def es_mucha_importancia(row: pd.Series) -> tuple[bool, str]:
+    tipo = str(row.get("Tipo de alerta", ""))
+    grado = str(row.get("Grado", ""))
+    if grado != "Importante":
+        return False, ""
+    if tipo == "Contraindicación":
+        return True, "Contraindicación de relevancia alta: revisar situación clínica o consultar con el médico antes de dispensar."
+    return True, "Alerta de importancia alta con impacto clínico relevante: valorar derivación o consulta médica."
+
+
+def derivacion_fila(tipo: str, grado: str, motivo: str, resumen: str) -> str:
+    prio, _ = es_mucha_importancia(
+        pd.Series({"Tipo de alerta": tipo, "Grado": grado, "Motivo": motivo, "Resumen del motivo": resumen})
+    )
+    if prio:
+        return "Sí — Valorar derivación médica"
+    if str(grado) == "Importante":
+        return "Valorar consulta médica"
+    return "No prioritaria"
+
+
+def clasificar_prm_rnm(row: pd.Series) -> tuple[str, str, str]:
+    tipo = str(row.get("Tipo de alerta", ""))
+    resumen = str(row.get("Resumen del motivo", ""))
+    texto = sin_tildes(f"{tipo} {row.get('Motivo', '')} {resumen}")
+    if tipo == "Reacción adversa":
+        return (
+            "RNM · Inseguridad (resultado clínico)",
+            "Posible efecto adverso asociado al medicamento según el texto de la alerta; confirmar si hay síntomas en el paciente.",
+            "Confirmar tolerancia clínica y valorar seguimiento o consulta médica si existen síntomas.",
+        )
+    if tipo == "Duplicidad":
+        return (
+            "PRM · Duplicidad / Uso inadecuado",
+            "Alerta de duplicidad detectada en el encabezado; comprobar si el paciente toma ambos medicamentos a la vez.",
+            "Revisar pauta activa con el paciente y valorar conciliación o revisión médica.",
+        )
+    if tipo == "Contraindicación":
+        return (
+            "PRM · Contraindicación / Seguridad",
+            resumen,
+            "Verificar situación clínica del paciente y consultar con el médico antes de dispensar.",
+        )
+    if tipo == "Interacción":
+        inefectividad = any(k in texto for k in ["reduccion", "descens", "perdida de la actividad", "disminu", "menor eficacia"])
+        seguridad = any(k in texto for k in ["hemorrag", "toxic", "arritmi", "hipotension", "miopatia", "aumento de los niveles"])
+        if inefectividad and not seguridad:
+            return ("RNM · Inefectividad potencial (vía interacción)", resumen, "Revisar posología, separación de tomas o pauta.")
+        if seguridad:
+            return ("RNM · Inseguridad potencial (vía interacción)", resumen, "Vigilar signos clínicos y valorar consulta médica.")
+        return ("PRM · Interacción farmacológica", resumen, "Valorar relevancia clínica y pauta de administración.")
+    return ("PRM · Precaución / Condición clínica", resumen, "Comprobar el factor de precaución indicado y vigilar evolución.")
+
+
+def analizar_bloque(tipo: str, bloque_texto: str) -> dict:
+    partes = re.split(r"Crear\s+incidencia|Alerta\s+Revisada", bloque_texto, maxsplit=1, flags=re.IGNORECASE)
+    sup = re.sub(
+        r"^(?:INTERACCI[ÓO]N|CONTRAINDICACI[ÓO]N|PRECAUCI[ÓO]N|REACCI[ÓO]N\s+ADVERSA|DUPLICIDAD)\s*",
+        "",
+        partes[0],
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip()
+    inf = partes[1] if len(partes) > 1 else ""
+
+    elementos = []
+    for linea in sup.split("\n"):
+        if linea.strip():
+            elementos.extend(separar_elementos_pegados(linea.strip()))
+
+    if tipo in ["Interacción", "Duplicidad"]:
+        farmacos = " + ".join(elementos) if elementos else "No especificado"
+        if tipo == "Interacción":
+            m_ef = re.search(r"\bEFECTO\b\s*(.*?)\s*\bIMPORTANCIA\b", inf, re.IGNORECASE | re.DOTALL)
+            motivo = limpiar_ruido(m_ef.group(1)).strip(" :-") if (m_ef and m_ef.group(1).strip()) else "Interacción farmacológica"
+        else:
+            motivo = "Posible duplicidad terapéutica"
+    else:
+        if len(elementos) >= 2:
+            motivo = elementos[-1]
+            farmacos = " + ".join(elementos[:-1])
+        elif len(elementos) == 1:
+            farmacos = elementos[0]
+            motivo = "Revisar detalle de la alerta"
+        else:
+            farmacos = "No especificado"
+            motivo = "No especificado"
+
+    motivo_limpio = limpiar_ruido(motivo)
+    motivo_fmt = motivo_limpio.capitalize() if motivo_limpio.isupper() else motivo_limpio
+    farmacos_limpios = limpiar_ruido(farmacos)
+    grado = determinar_grado(tipo, motivo_fmt, inf)
+    resumen = extraer_resumen(tipo, motivo_fmt, inf, farmacos=farmacos_limpios)
+    return {
+        "Tipo de alerta": tipo,
+        "Fármacos implicados": farmacos_limpios,
+        "Motivo": motivo_fmt,
+        "Grado": grado,
+        "Resumen del motivo": resumen,
+        "Derivación al médico": derivacion_fila(tipo, grado, motivo_fmt, resumen),
+    }
+
+
+def formatear_farmacos(cadena: str) -> str:
+    partes = [p.strip() for p in str(cadena or "").split(" + ") if p.strip()]
+    if len(partes) <= 1:
+        return html.escape(str(cadena or ""))
+    badges = [
+        f'<span class="badge-farmaco" style="background-color: {PATRON_COLORES_MULTI[i % 2]};">{html.escape(f)}</span>'
+        for i, f in enumerate(partes)
+    ]
+    return ' <span style="font-weight:bold;">+</span> '.join(badges)
+
+
+def renderizar_tabla(sub_df: pd.DataFrame) -> str:
+    cols = [
+        "Tipo de alerta",
+        "Fármacos implicados",
+        "Motivo",
+        "Grado",
+        "Resumen del motivo",
+        "Derivación al médico",
+    ]
+    filas = []
+    for _, r in sub_df.iterrows():
+        g = str(r.get("Grado", "")).lower()
+        if "importante" in g and "sin" not in g:
+            clase = "fila-importante"
+        elif "leve" in g:
+            clase = "fila-leve"
+        elif "sin importancia" in g:
+            clase = "fila-sin-importancia"
+        else:
+            clase = "fila-media"
+        celdas = []
+        for c in cols:
+            val = str(r.get(c, ""))
+            if c == "Tipo de alerta":
+                celdas.append(f"<td><strong>{html.escape(val)}</strong></td>")
+            elif c == "Fármacos implicados":
+                celdas.append(f"<td>{formatear_farmacos(val)}</td>")
+            elif c == "Derivación al médico":
+                celdas.append(f'<td><span class="derivacion-pequena">{html.escape(val)}</span></td>')
+            else:
+                celdas.append(f"<td>{html.escape(val)}</td>")
+        filas.append(f'<tr class="{clase}">{"".join(celdas)}</tr>')
+    cab = "".join(f"<th>{html.escape(c)}</th>" for c in cols)
+    return f'<table class="tabla-nodofarma"><thead><tr>{cab}</tr></thead><tbody>{"".join(filas)}</tbody></table>'
+
+
+def renderizar_app():
+    sesion = st.session_state.sesion
+    es_admin = sesion.get("rol") == "admin"
+
+    if "df_alertas" not in st.session_state:
+        st.session_state.df_alertas = None
+    if "tandas" not in st.session_state or not isinstance(st.session_state.tandas, list):
+        st.session_state.tandas = cargar_tandas_disco()
+    if "tanda_activa" not in st.session_state:
+        st.session_state.tanda_activa = None
+    if "vista" not in st.session_state:
+        st.session_state.vista = "alertas"
+    if "filtro_grado" not in st.session_state:
+        st.session_state.filtro_grado = "Todas"
+    if "texto_raw" not in st.session_state:
+        st.session_state.texto_raw = ""
+
+    st.markdown(
+        """
+        <style>
+            .tabla-nodofarma {
+                width: 100%;
+                border-collapse: collapse;
+                font-family: sans-serif;
+                font-size: 14px;
+                margin-top: 8px;
+                margin-bottom: 14px;
+            }
+            .tabla-nodofarma th {
+                background-color: #2c3e50;
+                color: white;
+                text-align: left;
+                padding: 10px 12px;
+                border: 1px solid #ddd;
+            }
+            .tabla-nodofarma td {
+                padding: 10px 12px;
+                border: 1px solid #ccc;
+                vertical-align: top;
+                white-space: normal !important;
+                text-overflow: clip !important;
+                overflow: visible !important;
+                overflow-wrap: break-word;
+                word-break: break-word;
+                color: #1f2937;
+            }
+            .derivacion-pequena {
+                font-size: 12px;
+                line-height: 1.35;
+                color: #374151;
+                display: block;
+            }
+            .fila-importante {
+                background-color: #FADBD8;
+            }
+            .fila-media {
+                background-color: #FCF3CF;
+            }
+            .fila-leve {
+                background-color: #EBF5FB;
+            }
+            .fila-sin-importancia {
+                background-color: #D4EFDF;
+            }
+            .leyenda-container {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 20px;
+                align-items: center;
+                margin-bottom: 12px;
+                padding: 10px 14px;
+                background-color: #f8f9fa;
+                border-radius: 6px;
+                border: 1px solid #e5e7eb;
+                font-size: 14px;
+            }
+            .caja-color {
+                display: inline-block;
+                width: 16px;
+                height: 16px;
+                border-radius: 3px;
+                margin-right: 6px;
+                vertical-align: middle;
+                border: 1px solid #9ca3af;
+            }
+            .badge-farmaco {
+                display: inline-block;
+                padding: 2px 7px;
+                margin: 2px 2px;
+                border-radius: 5px;
+                font-size: 13px;
+                font-weight: 500;
+                border: 1px solid rgba(0, 0, 0, 0.14);
+                color: #111827;
+            }
+            .tarjeta-derivacion {
+                background-color: #EBF5FB;
+                border-left: 5px solid #2471A3;
+                padding: 12px 16px;
+                border-radius: 6px;
+                margin-bottom: 10px;
+                color: #1f2937;
+            }
+            .tarjeta-prmrnm {
+                background-color: #EAFAF1;
+                border-left: 5px solid #1E8449;
+                padding: 12px 16px;
+                border-radius: 6px;
+                margin-bottom: 10px;
+                color: #1f2937;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    def tandas_visibles() -> list[dict]:
+        tandas_actuales = st.session_state.get("tandas", [])
+        if not isinstance(tandas_actuales, list):
+            return []
+        if es_admin:
+            return tandas_actuales
+        usuario_actual = sesion.get("username", "")
+        return [t for t in tandas_actuales if isinstance(t, dict) and t.get("propietario") == usuario_actual]
+
+    def etiqueta_tanda(t: dict) -> str:
+        f_reg = t.get("fecha_hora", "")
+        df_t = t.get("df")
+        n_al = len(df_t) if isinstance(df_t, pd.DataFrame) else 0
+        nom_t = t.get("nombre", "")
+        txt = f"{nom_t} · {f_reg} · {n_al} alertas" if nom_t else f"{f_reg} · {n_al} alertas"
+        prop = t.get("nombre_propietario") or t.get("propietario") or "Usuario"
+        return f"[{prop}] {txt}" if es_admin else txt
+
+    def guardar_tanda(df_act: pd.DataFrame, nombre: str):
+        ahora = datetime.now()
+        tid = f"{sesion.get('username', 'USR')}_{ahora.strftime('%Y%m%d%H%M%S%f')}"
+        st.session_state.tandas.insert(
+            0,
+            {
+                "id": tid,
+                "propietario": sesion.get("username", ""),
+                "nombre_propietario": sesion.get("nombre", ""),
+                "nombre": str(nombre or "").strip(),
+                "fecha_hora": ahora.strftime("%Y-%m-%d %H:%M:%S"),
+                "df": df_act.copy().reset_index(drop=True),
+            },
+        )
+        st.session_state.tanda_activa = tid
+        guardar_tandas_disco(st.session_state.tandas)
+
+    def borrar_de_tanda(tid: str, indices: list[int]):
+        for t in st.session_state.tandas:
+            if t.get("id") == tid and isinstance(t.get("df"), pd.DataFrame):
+                rest = t["df"].reset_index(drop=True).drop(index=indices, errors="ignore").reset_index(drop=True)
+                t["df"] = rest
+                if st.session_state.tanda_activa == tid:
+                    st.session_state.df_alertas = rest.copy()
+                guardar_tandas_disco(st.session_state.tandas)
+                break
+
+    def borrar_activas(indices: list[int]):
+        if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
+            return
+        rest = st.session_state.df_alertas.reset_index(drop=True).drop(index=indices, errors="ignore").reset_index(drop=True)
+        st.session_state.df_alertas = rest
+        if st.session_state.tanda_activa:
+            for t in st.session_state.tandas:
+                if t.get("id") == st.session_state.tanda_activa:
+                    t["df"] = rest.copy()
+                    guardar_tandas_disco(st.session_state.tandas)
+                    break
+
+    def asegurar_datos(raw: str) -> bool:
+        if raw.strip():
+            bloques = extraer_bloques(raw)
+            if not bloques:
+                st.error("No se han podido separar las alertas. Revisa los encabezados de NODOFARMA.")
+                return False
+            st.session_state.df_alertas = pd.DataFrame([analizar_bloque(tp, bt) for tp, bt in bloques]).reset_index(drop=True)
+            st.session_state.tanda_activa = None
+            return True
+        if st.session_state.df_alertas is None or st.session_state.df_alertas.empty:
+            st.warning("Primero pega y analiza alertas o carga un CSV.")
+            return False
+        return True
+
+    def limpiar():
+        st.session_state.texto_raw = ""
+        st.session_state.df_alertas = None
+        st.session_state.tanda_activa = None
+        st.session_state.vista = "alertas"
+        st.session_state.filtro_grado = "Todas"
+
+    c_top1, c_top2 = st.columns([4.2, 1.3])
+    with c_top1:
+        st.title("💊 Analizador de Alertas NODOFARMA")
+        st.caption(f"Sesión: **{sesion.get('nombre', '')}** ({'Administración' if es_admin else 'Farmacia'})")
+    with c_top2:
+        if st.button("Cerrar sesión", use_container_width=True, key="btn_cerrar_sesion"):
+            st.session_state.sesion = None
+            st.session_state.df_alertas = None
+            st.session_state.tanda_activa = None
+            st.rerun()
+
+    if es_admin:
+        with st.expander("📊 Resumen por farmacia (44001–44107) y fechas de registro", expanded=False):
+            filas_res = []
+            for cod, nom in FARMACIAS_44001_44107.items():
+                tf = [t for t in st.session_state.tandas if isinstance(t, dict) and t.get("propietario") == cod]
+                filas_res.append(
+                    {
+                        "Código": cod,
+                        "Farmacia": nom,
+                        "Tandas guardadas": len(tf),
+                        "Alertas guardadas": sum(len(t["df"]) for t in tf if isinstance(t.get("df"), pd.DataFrame)),
+                        "Último registro": max((t.get("fecha_hora", "") for t in tf if t.get("fecha_hora")), default="Sin registros"),
+                    }
+                )
+            df_res = pd.DataFrame(filas_res)
+            if st.checkbox("Mostrar solo farmacias con tandas guardadas", value=False, key="chk_res_admin"):
+                df_res = df_res[df_res["Tandas guardadas"] > 0]
+            st.dataframe(df_res, use_container_width=True, hide_index=True)
+
+    with st.expander("💾 Tandas guardadas y cargar CSV", expanded=False):
+        col_h, col_u = st.columns([1.5, 1.3])
+        with col_h:
+            vis = tandas_visibles()
+            if es_admin and vis:
+                opts_u = ["Todos"] + sorted({t.get("nombre_propietario") or t.get("propietario") or "Usuario" for t in vis})
+                sel_u = st.selectbox("Filtrar por usuario:", opts_u, key="filt_u_adm")
+                if sel_u != "Todos":
+                    vis = [t for t in vis if (t.get("nombre_propietario") or t.get("propietario") or "Usuario") == sel_u]
+            if vis:
+                mapa_t = {etiqueta_tanda(t): t for t in vis}
+                etqs = list(mapa_t.keys())
+                idx_d = 0
+                if st.session_state.tanda_activa:
+                    for i_e, e_txt in enumerate(etqs):
+                        if mapa_t[e_txt].get("id") == st.session_state.tanda_activa:
+                            idx_d = i_e
+                            break
+                sel_t_etq = st.selectbox("Tandas guardadas:", etqs, index=idx_d, key="sel_t_hist")
+                t_sel = mapa_t[sel_t_etq]
+                b1, b2 = st.columns([1.2, 1.0])
+                with b1:
+                    if st.button("Abrir tanda", key="btn_open_t"):
+                        st.session_state.tanda_activa = t_sel.get("id")
+                        df_copia = t_sel.get("df")
+                        st.session_state.df_alertas = df_copia.copy().reset_index(drop=True) if isinstance(df_copia, pd.DataFrame) else pd.DataFrame()
+                        st.session_state.vista = "alertas"
+                        st.rerun()
+                with b2:
+                    if st.button("Borrar tanda", key="btn_del_t"):
+                        tid_borrar = t_sel.get("id")
+                        st.session_state.tandas = [t for t in st.session_state.tandas if t.get("id") != tid_borrar]
+                        if st.session_state.tanda_activa == tid_borrar:
+                            st.session_state.tanda_activa = None
+                        guardar_tandas_disco(st.session_state.tandas)
+                        st.rerun()
+
+                df_ts = t_sel.get("df")
+                df_ts = df_ts.reset_index(drop=True) if isinstance(df_ts, pd.DataFrame) else pd.DataFrame()
+                st.caption(f"Registrada: {t_sel.get('fecha_hora', '')}")
+                if not df_ts.empty:
+                    mapa_al_t = {
+                        f"#{i + 1} · [{r.get('Tipo de alerta', '')}] {r.get('Fármacos implicados', '')} — {r.get('Motivo', '')} ({r.get('Grado', '')})": i
+                        for i, r in df_ts.iterrows()
+                    }
+                    sel_al_t = st.multiselect("Borrar alertas de esta tanda:", list(mapa_al_t.keys()), key=f"ms_t_{t_sel.get('id', 'sel')}")
+                    if st.button("🗑️ Borrar alertas seleccionadas de la tanda", key="btn_del_al_t"):
+                        if sel_al_t:
+                            borrar_de_tanda(t_sel.get("id", ""), [mapa_al_t[x] for x in sel_al_t])
+                            st.rerun()
+            else:
+                st.caption("No hay tandas guardadas.")
+
+        with col_u:
+            up_csv = st.file_uploader("Cargar CSV guardado:", type=["csv"], key="up_csv_file")
+            if up_csv is not None:
+                try:
+                    df_c = pd.read_csv(up_csv, sep=";")
+                    req = {"Tipo de alerta", "Fármacos implicados", "Motivo", "Grado", "Resumen del motivo"}
+                    if req.issubset(set(df_c.columns)):
+                        if "Derivación al médico" not in df_c.columns:
+                            df_c["Derivación al médico"] = df_c.apply(
+                                lambda r: derivacion_fila(r["Tipo de alerta"], r["Grado"], r["Motivo"], r["Resumen del motivo"]),
+                                axis=1,
+                            )
+                        st.session_state.df_alertas = df_c.reset_index(drop=True)
+                        st.session_state.tanda_activa = None
+                        st.session_state.vista = "alertas"
+                    else:
+                        st.error("El CSV no tiene las columnas esperadas.")
+                except Exception as exc:
+                    st.error(f"Error al leer el CSV: {exc}")
+
+    texto_inp = st.text_area(
+        "Pega aquí el texto de las alertas:",
+        height=220,
+        key="texto_raw",
+        placeholder="Pega aquí una o varias alertas copiadas directamente de NODOFARMA...",
+    )
+
+    c1, c2, c3, c4, _ = st.columns([1.3, 1.3, 1.5, 1.0, 0.9])
+    with c1:
+        go_analizar = st.button("Analizar alertas", type="primary", use_container_width=True)
+    with c2:
+        go_prm = st.button("PRM y RNM", use_container_width=True)
+    with c3:
+        go_der = st.button("Derivación (principales)", use_container_width=True)
+    with c4:
+        st.button("Limpiar", on_click=limpiar, use_container_width=True)
+
+    if go_analizar:
+        if not texto_inp.strip():
+            st.warning("Pega al menos una alerta antes de analizar.")
+        else:
+            bloques = extraer_bloques(texto_inp)
+            if not bloques:
+                st.error("No se han podido separar las alertas. Revisa los encabezados de NODOFARMA.")
+            else:
+                st.session_state.df_alertas = pd.DataFrame([analizar_bloque(tp, bt) for tp, bt in bloques]).reset_index(drop=True)
+                st.session_state.tanda_activa = None
+                st.session_state.vista = "alertas"
+
+    if go_prm and asegurar_datos(texto_inp):
+        st.session_state.vista = "prm_rnm"
+
+    if go_der and asegurar_datos(texto_inp):
+        st.session_state.vista = "derivacion"
+
+    df = st.session_state.df_alertas
+
+    if df is not None and not df.empty:
+        if st.session_state.vista == "prm_rnm":
+            st.markdown("---")
+            st.subheader("📋 PRM y RNM")
+            if st.button("⬅️ Volver a las alertas"):
+                st.session_state.vista = "alertas"
+                st.rerun()
+            prm_list, rnm_list = [], []
+            for _, fila in df.iterrows():
+                cat, det, acc = clasificar_prm_rnm(fila)
+                item = {
+                    "cat": cat,
+                    "tipo": str(fila.get("Tipo de alerta", "")),
+                    "farmacos": str(fila.get("Fármacos implicados", "")),
+                    "motivo": str(fila.get("Motivo", "")),
+                    "grado": str(fila.get("Grado", "")),
+                    "det": det,
+                    "acc": acc,
+                }
+                (prm_list if cat.startswith("PRM") else rnm_list).append(item)
+            with st.expander(f"PRM ({len(prm_list)})", expanded=True):
+                for it in prm_list:
+                    st.markdown(
+                        f'<div class="tarjeta-prmrnm"><div><strong>{html.escape(it["cat"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>'
+                        f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
+                        f'<div><strong>Detalle:</strong> {html.escape(it["det"])}</div>'
+                        f'<div><small><strong>Revisión sugerida:</strong> {html.escape(it["acc"])}</small></div></div>',
+                        unsafe_allow_html=True,
+                    )
+            with st.expander(f"RNM ({len(rnm_list)})", expanded=True):
+                for it in rnm_list:
+                    st.markdown(
+                        f'<div class="tarjeta-prmrnm"><div><strong>{html.escape(it["cat"])}</strong> · <em>{html.escape(it["tipo"])} ({html.escape(it["grado"])})</em></div>'
+                        f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
+                        f'<div><strong>Detalle:</strong> {html.escape(it["det"])}</div>'
+                        f'<div><small><strong>Revisión sugerida:</strong> {html.escape(it["acc"])}</small></div></div>',
+                        unsafe_allow_html=True,
+                    )
+
+        elif st.session_state.vista == "derivacion":
+            st.markdown("---")
+            st.subheader("🚨 Principales para derivación (mucha importancia)")
+            if st.button("⬅️ Volver a las alertas"):
+                st.session_state.vista = "alertas"
+                st.rerun()
+            prio_items = []
+            for _, fila in df.iterrows():
+                ok, ori = es_mucha_importancia(fila)
+                if ok:
+                    prio_items.append(
+                        {
+                            "tipo": str(fila.get("Tipo de alerta", "")),
+                            "farmacos": str(fila.get("Fármacos implicados", "")),
+                            "motivo": str(fila.get("Motivo", "")),
+                            "grado": str(fila.get("Grado", "")),
+                            "resumen": str(fila.get("Resumen del motivo", "")),
+                            "ori": ori,
+                        }
+                    )
+            if prio_items:
+                for it in prio_items:
+                    st.markdown(
+                        f'<div class="tarjeta-derivacion"><div><strong>{html.escape(it["tipo"])}</strong> · <em>Grado: {html.escape(it["grado"])}</em></div>'
+                        f'<div><strong>Fármacos / Motivo:</strong> {html.escape(it["farmacos"])} — {html.escape(it["motivo"])}</div>'
+                        f'<div><strong>Resumen:</strong> {html.escape(it["resumen"])}</div>'
+                        f'<div><small>{html.escape(it["ori"])}</small></div></div>',
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.info("No hay alertas de máxima importancia para derivar en esta tanda.")
+
+        else:
+            st.success(f"Alertas generadas: **{len(df)}**")
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("Total alertas", len(df))
+            m2.metric("Importante", int((df["Grado"] == "Importante").sum()))
+            m3.metric("Media", int((df["Grado"] == "Media").sum()))
+            m4.metric("Leve", int((df["Grado"] == "Leve").sum()))
+            m5.metric("Sin importancia", int((df["Grado"] == "Sin importancia").sum()))
+
+            st.selectbox("Filtrar por grado:", ["Todas", "Importante", "Media", "Leve", "Sin importancia"], key="filtro_grado")
+            df_f = df if st.session_state.filtro_grado == "Todas" else df[df["Grado"] == st.session_state.filtro_grado]
+
+            st.markdown(
+                '<div class="leyenda-container"><strong>Leyenda de colores:</strong>'
+                '<span><span class="caja-color" style="background-color: #FADBD8;"></span>Importante</span>'
+                '<span><span class="caja-color" style="background-color: #FCF3CF;"></span>Media</span>'
+                '<span><span class="caja-color" style="background-color: #EBF5FB;"></span>Leve</span>'
+                '<span><span class="caja-color" style="background-color: #D4EFDF;"></span>Sin importancia</span></div>',
+                unsafe_allow_html=True,
+            )
+
+            if df_f.empty:
+                st.info(f"No hay alertas con grado '{st.session_state.filtro_grado}'.")
+            else:
+                tipos_p = [t for t in ORDEN_TIPOS if (df_f["Tipo de alerta"] == t).any()]
+                otros_t = [t for t in df_f["Tipo de alerta"].unique() if t not in ORDEN_TIPOS]
+                for tg in tipos_p + otros_t:
+                    sub = df_f[df_f["Tipo de alerta"] == tg]
+                    with st.expander(f"{tg} ({len(sub)})", expanded=True):
+                        st.markdown(renderizar_tabla(sub), unsafe_allow_html=True)
+
+            with st.expander("🗑️ Borrar alertas de la tanda actual", expanded=False):
+                mapa_act = {
+                    f"#{i + 1} · [{r.get('Tipo de alerta', '')}] {r.get('Fármacos implicados', '')} — {r.get('Motivo', '')} ({r.get('Grado', '')})": i
+                    for i, r in df.reset_index(drop=True).iterrows()
+                }
+                sel_del = st.multiselect("Selecciona alertas a eliminar:", list(mapa_act.keys()), key="ms_del_act")
+                if st.button("🗑️ Eliminar seleccionadas", key="btn_del_act"):
+                    if sel_del:
+                        borrar_activas([mapa_act[x] for x in sel_del])
+                        st.rerun()
+
+            g1, g2, g3, _ = st.columns([1.8, 1.2, 1.5, 1.5])
+            with g1:
+                nom_t = st.text_input("Nombre de la tanda:", placeholder="Ej. Mostrador mañana...", label_visibility="collapsed", key="nom_t_inp")
+            with g2:
+                if st.button("💾 Guardar tanda", use_container_width=True):
+                    guardar_tanda(df, nom_t)
+                    st.toast("Tanda guardada.")
+            with g3:
+                st.download_button(
+                    label="📥 Descargar CSV",
+                    data=df.to_csv(index=False, sep=";").encode("utf-8-sig"),
+                    file_name="alertas_nodofarma.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+
+
+if "sesion" not in st.session_state or not isinstance(st.session_state.sesion, dict):
+    st.session_state.sesion = None
+
+if st.session_state.sesion is None:
+    st.title("💊 Analizador de Alertas NODOFARMA")
+    st.subheader("Iniciar sesión")
+    u_inp = st.text_input("Usuario", key="login_usuario")
+    p_inp = st.text_input("Contraseña", type="password", key="login_clave")
+    if st.button("Entrar", type="primary", key="login_entrar"):
+        datos_sesion = autenticar(u_inp, p_inp)
+        if datos_sesion:
+            st.session_state.sesion = datos_sesion
+        else:
+            st.error("Usuario o contraseña incorrectos.")
+
+if isinstance(st.session_state.sesion, dict):
+    try:
+        renderizar_app()
+    except Exception as err:
+        st.error("Se produjo un error al renderizar la aplicación tras iniciar sesión:")
+        st.exception(err)
+    
