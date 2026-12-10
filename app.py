@@ -135,7 +135,10 @@ PRINCIPIOS_CONOCIDOS = {
     "pradaxa": "dabigatrán (anticoagulante oral)",
     "sintrom": "acenocumarol (anticoagulante dicumarínico)",
     "aldocumar": "warfarina (anticoagulante dicumarínico)",
-    "valsartan": "valsartán (antagonista de los receptores de angiotensina II, ARA-II)",
+    "valsartan": "valsartán (ARA-II)",
+    "hidroclorotiazida": "hidroclorotiazida (diurético tiazídico)",
+    "somazina": "citicolina",
+    "citicolina": "citicolina",
 }
 
 
@@ -315,6 +318,9 @@ st.markdown(
         .fila-media {
             background-color: #FCF3CF;
         }
+        .fila-leve {
+            background-color: #EBF5FB;
+        }
         .fila-sin-importancia {
             background-color: #D4EFDF;
         }
@@ -474,11 +480,30 @@ def extraer_bloques(texto_completo: str) -> list:
 
 def separar_elementos_pegados(cadena_encabezado: str) -> list:
     marcada = PATRON_CORTE_FORMA.sub(r"\1|||", cadena_encabezado)
+    marcada = re.sub(
+        r"(\d+\s*(?:mg|g|mcg|ml|ui|%))\s*(?=[A-ZÁÉÍÓÚÑ]{4,})",
+        r"\1|||",
+        marcada,
+        flags=re.IGNORECASE,
+    )
     elementos = []
     for parte in marcada.split("|||"):
         limpia = limpiar_ruido(parte).strip(" -•\t\n")
         if limpia:
             elementos.append(limpia)
+    if len(elementos) == 1:
+        m_cond = re.search(
+            r"^(.*?(?:\b\d+\s*(?:mg|g|mcg|ml|ui|%)\b|"
+            r"\b(?:COMPRIMIDOS(?:\s+RECUBIERTOS(?:\s+CON\s+PELICULA)?)?|CAPSULAS|SOBRES|"
+            r"SOLUCION\s+ORAL|SUSPENSION\s+ORAL|JARABE|GOTAS\s+ORALES|INHALADOR|COLIRIO|POMADA|CREMA|GEL)\b))\s*"
+            r"([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ\s]{2,})$",
+            elementos[0],
+        )
+        if m_cond:
+            f_part = m_cond.group(1).strip()
+            m_part = m_cond.group(2).strip()
+            if f_part and m_part:
+                return [f_part, m_part]
     return elementos
 
 
@@ -512,15 +537,38 @@ def detectar_etiqueta_farmaco(farmacos: str, cuerpo_norm: str) -> str:
     return nombre_corto if nombre_corto else "este medicamento"
 
 
+def extraer_dato_cuerpo_relevante(cuerpo_sin_corchetes: str, motivo: str) -> str:
+    texto = re.sub(r"\b(?:IMPORTANCIA|MECANISMO|EVIDENCIAS|REFERENCIAS)\b\s*:?", " ", cuerpo_sin_corchetes, flags=re.IGNORECASE)
+    texto = re.sub(r"\s+", " ", texto).strip(" .:-")
+    if not texto or len(texto) < 12:
+        return ""
+    palabras_m = [
+        re.sub(r"[^a-z]", "", sin_tildes(p))
+        for p in (motivo or "").split()
+        if len(re.sub(r"[^a-z]", "", sin_tildes(p))) >= 4
+    ]
+    oraciones = [o.strip(" .:-") for o in re.split(r"(?<=[.!?])\s+", texto) if len(o.strip(" .:-")) > 10]
+    for p in palabras_m:
+        for o in oraciones:
+            if p in sin_tildes(o):
+                limpia = o if o.endswith(".") else o + "."
+                return limpia if len(limpia) <= 230 else limpia[:227].rsplit(" ", 1)[0] + "..."
+    primera = oraciones[0] if oraciones else texto
+    limpia = primera if primera.endswith(".") else primera + "."
+    return limpia if len(limpia) <= 230 else limpia[:227].rsplit(" ", 1)[0] + "..."
+
+
 def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> str:
     cuerpo_limpio = limpiar_ruido(cuerpo)
     cuerpo_sin_corchetes = re.sub(r"\[([^\]]+)\]", r"\1", cuerpo_limpio).strip()
     c_low = sin_tildes(cuerpo_sin_corchetes)
     m_low = sin_tildes(motivo or "")
+    f_low = sin_tildes(farmacos or "")
     etiqueta_f = detectar_etiqueta_farmaco(farmacos, c_low)
     motivo_limpio = (motivo or "").strip()
     tiene_motivo = bool(motivo_limpio and m_low not in {"no especificado", "revisar detalle de la alerta"})
     motivo_txt = motivo_limpio.lower() if tiene_motivo else "la condición clínica indicada"
+    dato_cuerpo = extraer_dato_cuerpo_relevante(cuerpo_sin_corchetes, motivo_limpio)
 
     if tipo == "Contraindicación":
         claves_adv = []
@@ -560,85 +608,103 @@ def extraer_resumen(tipo: str, motivo: str, cuerpo: str, farmacos: str = "") -> 
             )
 
     if tipo == "Precaución":
-        if any(k in m_low for k in ["hipertension", "tension arterial", "presion arterial"]):
+        es_hta = any(k in m_low for k in ["hipertension", "tension arterial", "presion arterial"])
+        es_cv = any(k in m_low for k in ["infarto", "miocardio", "isquem", "coronar", "cardiopatia", "arteriopatia", "ictus", "acv", "cerebrovascular", "insuficiencia cardiaca", "tromb"])
+
+        if es_hta:
+            if any(k in f"{f_low} {c_low}" for k in ["apixaban", "eliquis", "rivaroxaban", "xarelto", "dabigatran", "pradaxa", "sintrom", "acenocumarol", "aldocumar", "warfarina", "anticoagulante"]):
+                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
+                return (
+                    f"Con {etiqueta_f} en un paciente con {motivo_txt}, la precaución no se debe a un efecto antihipertensivo directo del anticoagulante, "
+                    f"sino a que una hipertensión mal controlada incrementa el riesgo de sangrado.{nota} "
+                    f"Conviene confirmar si el paciente mantiene controlada su presión arterial y vigilar signos de sangrado o hematomas."
+                )
+            if any(k in f"{f_low} {c_low}" for k in ["celecoxib", "aine", "cox-2", "antiinflamatorio"]):
+                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
+                return (
+                    f"Al dispensar {etiqueta_f} en {motivo_txt}, conviene tener precaución porque los antiinflamatorios pueden favorecer "
+                    f"retención hidrosalina y elevar o descompensar las cifras de presión arterial.{nota} "
+                    f"Es útil comprobar si toma antihipertensivos y preguntar si nota subidas de tensión, cefalea o hinchazón."
+                )
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"Hay que tener precaución con {etiqueta_f} en pacientes con {motivo_txt} porque la respuesta tensional y la tolerancia "
-                f"pueden variar según el tratamiento de base y el estado general del paciente. "
-                f"Conviene confirmar si la presión arterial está bien controlada y si aparecen mareos, cansancio o hipotensión. "
-                f"También es útil revisar que no se dupliquen antihipertensivos ni se asocie de forma habitual con AINE u otros fármacos que alteren la presión."
+                f"En {motivo_txt}, la precaución con {etiqueta_f} se centra en comprobar cómo responde la presión arterial al inicio o ajuste "
+                f"del tratamiento y en evitar descensos tensionales bruscos.{nota} "
+                f"Conviene revisar si hay mareos o cansancio y comprobar que no se dupliquen fármacos que bajen la tensión."
+            )
+
+        if es_cv:
+            if "ictus" in m_low or "cerebrovascular" in m_low or "acv" in m_low:
+                nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
+                return (
+                    f"Ante {motivo_txt} con {etiqueta_f}, la precaución se orienta a valorar el contexto neurológico y vascular del paciente "
+                    f"y el momento evolutivo del episodio.{nota} "
+                    f"Conviene confirmar estabilidad clínica, ausencia de síntomas neurológicos nuevos o de alarma y validar con el médico si hay dudas."
+                )
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
+            return (
+                f"Ante {motivo_txt} con {etiqueta_f}, conviene revisar la estabilidad cardiovascular y hemodinámica del paciente "
+                f"así como la tolerancia a la pauta actual.{nota} "
+                f"Si aparecen dolor torácico, disnea, mareo intenso o empeoramiento, procede consultar con el médico."
             )
 
         if any(k in m_low for k in ["renal", "rinon", "creatinina", "aclaramiento", "dialisis"]):
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"Se requiere precaución con {etiqueta_f} ante {motivo_txt} porque una menor eliminación o sensibilidad renal "
-                f"puede modificar la exposición al fármaco o repercutir sobre la función del riñón. "
-                f"Conviene comprobar si la pauta o dosis se ajusta a la situación renal actual y si existen fármacos concomitantes nefrotóxicos. "
-                f"Si el paciente refiere edemas, cambios en la diuresis o malestar general, conviene valorar seguimiento médico."
+                f"Ante {motivo_txt} con {etiqueta_f}, conviene tener precaución porque la función renal influye en la eliminación "
+                f"o en la sensibilidad del riñón al tratamiento.{nota} "
+                f"Es recomendable verificar ajuste de dosis, evitar asociaciones nefrotóxicas y vigilar edemas o cambios urinarios."
             )
 
         if any(k in m_low for k in ["hepatic", "higado", "cirrosis", "transaminas"]):
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"Conviene extremar la precaución con {etiqueta_f} en {motivo_txt} ya que la función hepática condiciona "
-                f"el metabolismo o la respuesta clínica del medicamento. "
-                f"Es importante verificar que la dosis es adecuada para el estado del hígado y evitar asociaciones que sobrecarguen la función hepática. "
-                f"Ante signos de intolerancia o empeoramiento clínico, se debe consultar con el médico."
-            )
-
-        if any(k in m_low for k in ["infarto", "miocardio", "isquem", "coronar", "cardiopatia", "arteriopatia", "ictus", "acv", "cerebrovascular", "insuficiencia cardiaca", "tromb"]):
-            return (
-                f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} porque el antecedente o cuadro cardiovascular "
-                f"exige vigilar el equilibrio hemodinámico, trombótico o sintomático del paciente. "
-                f"Conviene comprobar si el paciente mantiene estabilidad clínica y no presenta síntomas de alarma como dolor torácico, disnea o déficit neurológico. "
-                f"Ante cualquier duda sobre su idoneidad actual, es prudente contrastarlo con el médico."
+                f"En {motivo_txt}, el uso de {etiqueta_f} requiere revisar el metabolismo o la tolerancia hepática del paciente.{nota} "
+                f"Conviene confirmar adecuación de dosis y consultar con el médico si hay signos de intolerancia."
             )
 
         if any(k in m_low for k in ["embarazo", "gestacion"]):
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"El uso de {etiqueta_f} durante el embarazo requiere precaución y valoración médica individualizada por el posible impacto "
-                f"sobre la gestación o el desarrollo fetal. "
-                f"Conviene confirmar si el embarazo está confirmado o planificado y revisar si existen alternativas con mejor perfil en esta etapa. "
-                f"No debe mantenerse sin validación expresa del médico responsable."
+                f"Durante el embarazo, {etiqueta_f} requiere precaución y confirmación médica por su posible impacto en la gestación.{nota} "
+                f"Conviene verificar si el embarazo está confirmado y revisar pauta o alternativas con el médico."
             )
 
         if "lactancia" in m_low:
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"Se debe tener precaución con {etiqueta_f} durante la lactancia para valorar si puede pasar a la leche materna "
-                f"y afectar al lactante. "
-                f"Conviene comprobar la edad del bebé, la frecuencia de las tomas y si se ha observado algún signo inusual en el lactante. "
-                f"Si hay dudas sobre su seguridad durante la lactancia, procede consultar con el médico o matrona."
+                f"Durante la lactancia, conviene valorar la precaución con {etiqueta_f} atendiendo a la edad del lactante y al posible paso a leche materna.{nota} "
+                f"Si el paciente o la madre refieren dudas o síntomas en el bebé, procede consultar."
             )
 
         if any(k in m_low for k in ["ulcera", "hemorrag", "sangr", "gastrointestinal", "digestiv"]):
+            nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
             return (
-                f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} por el posible riesgo de irritación o sangrado "
-                f"a nivel gastrointestinal. "
-                f"Conviene preguntar al paciente si toma otros fármacos gastrolesivos o anticoagulantes y si ha notado molestias digestivas o signos de sangrado. "
-                f"Si aparecen síntomas digestivos relevantes, se debe consultar con el médico."
+                f"Ante {motivo_txt} con {etiqueta_f}, conviene vigilar la tolerancia digestiva y el riesgo de irritación o sangrado.{nota} "
+                f"Es útil preguntar por molestias gastrointestinales, fármacos gastrolesivos asociados y signos de alarma."
             )
 
+        nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
         return (
-            f"Hay que tener precaución con {etiqueta_f} ante {motivo_txt} porque este problema de salud puede influir "
-            f"en la seguridad o en la respuesta esperada del tratamiento. "
-            f"Conviene revisar la pauta actual del paciente, posibles interacciones y si existe algún síntoma nuevo o mal control. "
-            f"Ante cualquier signo clínico desfavorable o duda terapéutica, es recomendable consultar con el médico."
+            f"Ante {motivo_txt} con {etiqueta_f}, conviene revisar si el problema de salud está controlado y si el paciente presenta síntomas nuevos.{nota} "
+            f"Si hay dudas clínicas o empeoramiento, es recomendable consultar con el médico."
         )
 
     if tipo == "Reacción adversa":
         es_grave_ram = any(
             k in f"{m_low} {c_low}"
-            for k in ["mortal", "anafilax", "angioedema", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "hemorragia"]
+            for k in ["mortal", "anafilax", "angioedema", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "shock"]
         )
+        nota = f" Detalle de la alerta: {dato_cuerpo}" if dato_cuerpo else ""
         if es_grave_ram:
             return (
-                f"Esta alerta recoge una posible reacción adversa asociada a {etiqueta_f} relacionada con {motivo_txt}. "
-                f"Aunque no ocurre en todos los pacientes, se trata de un efecto clínicamente relevante que requiere vigilancia activa de signos de alarma. "
-                f"Si el paciente presenta síntomas compatibles o empeoramiento agudo, debe suspenderse la toma y remitir de inmediato al médico."
+                f"Esta alerta señala un posible evento adverso grave descrito con {etiqueta_f} ({motivo_txt}).{nota} "
+                f"No implica que ocurra en el paciente, pero si aparecen síntomas compatibles o empeoramiento agudo conviene consultar o derivar de inmediato al médico."
             )
         return (
-            f"Esta alerta advierte de una posible reacción adversa asociada a {etiqueta_f} consistente en {motivo_txt}. "
-            f"En mostrador conviene preguntar al paciente si ha notado este síntoma desde el inicio o cambio de dosis del tratamiento, "
-            f"ya que muchas reacciones leves suelen ser transitorias pero deben vigilarse. "
-            f"Si el síntoma resulta intenso, persistente o limita su vida diaria, es recomendable consultar con el médico."
+            f"Esta alerta indica que {motivo_txt} figura entre las reacciones adversas descritas para {etiqueta_f}.{nota} "
+            f"En mostrador es un aviso de seguimiento: conviene comprobar si el paciente presenta molestias o cambios recientes "
+            f"y valorar consulta médica solo si refiere clínica compatible o persistente."
         )
 
     bloques_imp = re.findall(
@@ -706,8 +772,10 @@ def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
     imp_txt = m_imp.group(1) if m_imp else ""
 
     if imp_txt:
-        if any(p in imp_txt for p in ["sin significacion", "poco significativo", "leve", "minima", "baja"]):
+        if any(p in imp_txt for p in ["sin significacion", "poco significativo", "minima", "baja"]):
             return "Sin importancia"
+        if "leve" in imp_txt:
+            return "Leve"
         if any(p in imp_txt for p in ["moderad", "media"]):
             return "Media"
         if any(p in imp_txt for p in ["muy grave", "mortal", "alta", "contraindicada"]):
@@ -724,9 +792,9 @@ def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
         return "Media"
 
     if tipo == "Reacción adversa":
-        if any(p in c_low for p in ["mortal", "anafilax", "rabdomiolisis", "agranulocitosis", "stevens-johnson"]):
+        if any(p in c_low for p in ["mortal", "anafilax", "rabdomiolisis", "agranulocitosis", "stevens-johnson", "shock"]):
             return "Importante"
-        return "Sin importancia"
+        return "Media"
 
     if tipo == "Interacción":
         riesgos_graves = [
@@ -737,6 +805,8 @@ def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
         ]
         if any(p in todo_low for p in riesgos_graves):
             return "Importante"
+        if any(p in c_low for p in ["relevancia leve", "importancia leve", "interaccion leve"]):
+            return "Leve"
         return "Media"
 
     if tipo == "Duplicidad":
@@ -744,6 +814,8 @@ def determinar_grado(tipo: str, motivo: str, cuerpo: str) -> str:
 
     if any(p in m_low for p in ["embarazo", "insuficiencia renal grave", "insuficiencia hepatica grave"]):
         return "Importante"
+    if tipo == "Precaución":
+        return "Leve"
     return "Media"
 
 
@@ -873,11 +945,14 @@ def renderizar_tabla(sub_df: pd.DataFrame) -> str:
     filas = []
     for _, r in sub_df.iterrows():
         g = str(r["Grado"]).lower()
-        clase = (
-            "fila-importante"
-            if ("importante" in g and "sin" not in g)
-            else ("fila-sin-importancia" if "sin importancia" in g else "fila-media")
-        )
+        if "importante" in g and "sin" not in g:
+            clase = "fila-importante"
+        elif "leve" in g:
+            clase = "fila-leve"
+        elif "sin importancia" in g:
+            clase = "fila-sin-importancia"
+        else:
+            clase = "fila-media"
         celdas = []
         for c in cols:
             val = str(r.get(c, ""))
@@ -1181,20 +1256,22 @@ if df is not None and not df.empty:
 
     else:
         st.success(f"Alertas generadas: **{len(df)}**")
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3, m4, m5 = st.columns(5)
         m1.metric("Total alertas", len(df))
         m2.metric("Importante", int((df["Grado"] == "Importante").sum()))
         m3.metric("Media", int((df["Grado"] == "Media").sum()))
-        m4.metric("Sin importancia", int((df["Grado"] == "Sin importancia").sum()))
+        m4.metric("Leve", int((df["Grado"] == "Leve").sum()))
+        m5.metric("Sin importancia", int((df["Grado"] == "Sin importancia").sum()))
 
-        st.selectbox("Filtrar por grado:", ["Todas", "Importante", "Media", "Sin importancia"], key="filtro_grado")
+        st.selectbox("Filtrar por grado:", ["Todas", "Importante", "Media", "Leve", "Sin importancia"], key="filtro_grado")
         df_f = df if st.session_state.filtro_grado == "Todas" else df[df["Grado"] == st.session_state.filtro_grado]
 
         st.markdown(
             '<div class="leyenda-container"><strong>Leyenda de colores:</strong>'
-            '<span><span class="caja-color" style="background-color: #FADBD8;"></span>Alerta importante</span>'
-            '<span><span class="caja-color" style="background-color: #FCF3CF;"></span>Alerta media</span>'
-            '<span><span class="caja-color" style="background-color: #D4EFDF;"></span>Alerta sin importancia</span></div>',
+            '<span><span class="caja-color" style="background-color: #FADBD8;"></span>Importante</span>'
+            '<span><span class="caja-color" style="background-color: #FCF3CF;"></span>Media</span>'
+            '<span><span class="caja-color" style="background-color: #EBF5FB;"></span>Leve</span>'
+            '<span><span class="caja-color" style="background-color: #D4EFDF;"></span>Sin importancia</span></div>',
             unsafe_allow_html=True,
         )
 
